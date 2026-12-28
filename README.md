@@ -51,6 +51,7 @@ to every other Meshtastic node and follows official updates.
 
 - Chats in channels and encrypted direct messages: delivery marks, replies, reactions, emoji and quick replies.
   Shows Traditional Chinese.
+- Types Traditional Chinese in Zhuyin (Cardputer ADV only for now): Fn+Space switches, Fn+K shows which key is which.
 - Node list with search, sorting, favorites, notes on signal and battery, traceroute and position requests.
 - Changes its own settings on the screen, and those of other nodes that accept this device as administrator, over the
   radio.

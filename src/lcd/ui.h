@@ -17,6 +17,9 @@ struct Key {
     bool fn = false;
 };
 
+inline bool isLeft(const Key& key) { return key.code == KeyCode::Left || (key.code == KeyCode::Char && key.ch == ','); }
+inline bool isRight(const Key& key) { return key.code == KeyCode::Right || (key.code == KeyCode::Char && key.ch == '/'); }
+
 enum class Sound : uint8_t { Message, Direct, Error, Key };
 
 // Stored as is: add new fields at the end only.
@@ -29,6 +32,7 @@ struct Prefs {
     uint8_t nodeSort = 0;
     uint8_t gpsRests = 0;       // 1 = looks for a position less often with the screen off
     char quick[6][40] = {"OK", "On my way", "I am here", "Where are you?", "Call me when you can", "我快到了"};
+    uint8_t chinese = 0;        // typing Zhuyin
 };
 
 struct Platform {
@@ -160,6 +164,7 @@ public:
     bool key(const Key& key); // true when it used the key
     void set(const char* text) { _text = text; _cursor = _text.size(); }
     void insert(const char* text);
+    void moveTo(size_t cursor) { _cursor = cursor; }
     const std::string& get() const { return _text; }
     size_t cursor() const { return _cursor; }
     size_t max() const { return _limit; }
@@ -169,7 +174,8 @@ private:
     size_t _limit;
 };
 // Draws the lines around the cursor. Returns how many lines the text has.
-size_t drawField(Ui& ui, const TextField& field, int x, int y, int width, int rows);
+/// The bytes from markStart to markEnd are underlined. Returns the number of lines.
+size_t drawField(Ui& ui, const TextField& field, int x, int y, int width, int rows, size_t markStart = 0, size_t markEnd = 0);
 
 // Screens, each in the file its name suggests.
 std::unique_ptr<Screen> chatsScreen(Ui& ui);
@@ -195,7 +201,7 @@ struct Option { std::string label; int value; };
 std::vector<Option> regionOptions();
 std::vector<Option> presetOptions(uint8_t region);
 std::unique_ptr<Screen> pickScreen(Ui& ui, const char* title, std::vector<Option> options, int current, std::function<void(int)> chosen);
-std::unique_ptr<Screen> editScreen(Ui& ui, const char* title, const char* value, size_t maxBytes, std::function<void(const char*)> done);
+std::unique_ptr<Screen> editScreen(Ui& ui, const char* title, const char* value, size_t maxBytes, std::function<void(const char*)> done, bool latinOnly = false);
 std::unique_ptr<Screen> confirmScreen(Ui& ui, const char* question, const char* detail, std::function<void()> yes);
 
 // A selection in a list that scrolls. `rows` fit on the screen.

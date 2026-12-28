@@ -260,7 +260,7 @@ int main(int argc, char** argv) {
             in >> a;
             Key key;
             for (const auto& n : NAMES) if (a == n.first) key.code = n.second;
-            if (key.code == KeyCode::None) { key.code = KeyCode::Char; key.ch = a[0]; }
+            if (key.code == KeyCode::None) { key.code = KeyCode::Char; key.ch = a == "space" ? ' ' : a[0]; }
             key.fn = command == "fn";
             desk.keys.push_back(key);
             run(120);

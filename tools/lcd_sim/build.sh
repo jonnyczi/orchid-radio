@@ -17,9 +17,9 @@ if [ ! -f "$out/libgfx.a" ]; then
     ar rcs "$out/libgfx.a" "$out"/gfx/*.o
 fi
 pids=()
-for f in "$root"/src/lcd/*.cpp "$root/src/bridge/settings_files.cpp" "$root/tools/lcd_sim/sim.cpp"; do
+for f in "$root"/src/lcd/*.cpp "$root"/src/ime/*.cpp "$root/src/bridge/settings_files.cpp" "$root/tools/lcd_sim/sim.cpp"; do
     g++ -std=gnu++17 -g -O1 -fsanitize=address,undefined -Wall -Wextra -Wno-unused-parameter "${flags[@]}" \
-        -I"$root/src" -isystem "$gfx" -c "$f" -o "$out/ui/$(basename "$f" .cpp).o" & pids+=($!)
+        -DZHUYIN_BIN="\"$root/src/ime/zhuyin.bin\"" -I"$root/src" -isystem "$gfx" -c "$f" -o "$out/ui/$(basename "$f" .cpp).o" & pids+=($!)
 done
 for p in "${pids[@]}"; do wait "$p"; done
 g++ -fsanitize=address,undefined "$out"/ui/*.o "$out/libgfx.a" -lpthread -Wl,--gc-sections -o "$out/sim"

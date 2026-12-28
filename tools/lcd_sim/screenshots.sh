@@ -11,7 +11,7 @@ work=$(mktemp -d)
 trap 'rm -rf -- "$work"' EXIT
 cd "$work"
 mkdir shots card
-for tour in first_start tour manage; do
+for tour in first_start tour manage chinese; do
     rm -rf chats
     "$sim" "$work/chats" < "$root/tools/lcd_sim/$tour.txt" > "$tour.log" 2>&1 || { tail -40 "$tour.log"; echo "The $tour tour failed." >&2; exit 1; }
     echo "$tour: ok"

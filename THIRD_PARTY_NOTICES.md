@@ -53,3 +53,30 @@ affiliated with nor endorsed by Meshtastic LLC.
   Open Laboratory, under a 3-clause BSD license.
 - The emoji in `src/lcd/emoji_data.cpp` are drawn by `tools/make_emoji.py` from **Noto Color Emoji**, Copyright
   Google Inc., under the [SIL Open Font License 1.1](https://openfontlicense.org), and stay under that license.
+
+## Chinese dictionary
+
+`src/ime/zhuyin.bin` is made by `tools/ime/make_dictionary.py` from the word list of
+[McBopomofo](https://github.com/openvanilla/McBopomofo), version `be42b296b2c1b1b88af8d5cc16592ea4b02a35c7`:
+
+> MIT License
+>
+> Copyright (c) 2011-2026 Mengjuei Hsieh et al.
+>
+> Permission is hereby granted, free of charge, to any person obtaining a copy
+> of this software and associated documentation files (the "Software"), to deal
+> in the Software without restriction, including without limitation the rights
+> to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+> copies of the Software, and to permit persons to whom the Software is
+> furnished to do so, subject to the following conditions:
+>
+> The above copyright notice and this permission notice shall be included in all
+> copies or substantial portions of the Software.
+>
+> THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+> IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+> FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+> AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+> LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+> OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+> SOFTWARE.

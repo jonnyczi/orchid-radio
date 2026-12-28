@@ -4,6 +4,7 @@
 build/
 dist/
 *.bin
+!/src/ime/zhuyin.bin
 *.elf
 *.map
 

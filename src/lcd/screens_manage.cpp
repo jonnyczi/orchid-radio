@@ -260,7 +260,7 @@ class Details : public ItemList {
                     if (end == text || *end) { ui.toast("Please type a number"); return; }
                 } else copyUtf8(typed.text, sizeof(typed.text), text);
                 set(index, typed);
-            }));
+            }, true));
         }
     }
 

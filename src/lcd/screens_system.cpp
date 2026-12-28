@@ -1,4 +1,5 @@
 // Menu, settings, monitor, statistics and help, plus the pickers and editors the others use.
+#include "lcd/chinese.h"
 #include "bridge/firmware_version.h"
 #include "lcd/item_list.h"
 #include <algorithm>
@@ -64,24 +65,38 @@ public:
 class Edit : public Screen {
     std::string _title;
     TextField _field;
+    ChineseTyping _chinese;
+    bool _latinOnly;
     std::function<void(const char*)> _done;
 
 public:
-    Edit(Ui& ui, const char* title, const char* value, size_t maxBytes, std::function<void(const char*)> done)
-        : Screen(ui), _title(title), _field(maxBytes), _done(std::move(done)) { _field.set(value); }
+    Edit(Ui& ui, const char* title, const char* value, size_t maxBytes, std::function<void(const char*)> done, bool latinOnly)
+        : Screen(ui), _title(title), _field(maxBytes), _chinese(ui, _field), _latinOnly(latinOnly), _done(std::move(done)) { _field.set(value); }
     bool typing() const override { return true; }
 
     void draw() override {
         ui.title(_title.c_str());
+        const bool chinese = !_latinOnly && _chinese.on();
+        if (chinese && _chinese.guide()) { // the keys on top, one line below them
+            _chinese.drawGuide(TOP);
+            if (_chinese.choosing()) _chinese.drawChoices(TOP + ChineseTyping::GUIDE - ChineseTyping::CHOICES);
+            ui.g.drawRoundRect(4, TOP + ChineseTyping::GUIDE + 1, WIDTH - 8, ROW + 3, 4, Accent);
+            _chinese.draw(10, TOP + ChineseTyping::GUIDE + 2, WIDTH - 22, 1);
+            _chinese.hints("SAVE");
+            return;
+        }
         ui.g.drawRoundRect(4, TOP + 8, WIDTH - 8, 3 * ROW + 6, 4, Accent);
-        drawField(ui, _field, 10, TOP + 11, WIDTH - 22, 3);
+        _chinese.draw(10, TOP + 11, WIDTH - 22, 3);
         char left[24];
         snprintf(left, sizeof(left), "%u of %u", (unsigned)_field.get().size(), (unsigned)_field.max());
         ui.smallRight(WIDTH - 8, TOP + 70, left, Dim);
-        ui.hints({{"ENTER", "SAVE"}, {"ESC", "CANCEL"}});
+        if (chinese && _chinese.choosing()) _chinese.drawChoices(TOP + 84);
+        if (chinese) _chinese.hints("SAVE");
+        else ui.hints({{"ENTER", "SAVE"}, {"ESC", "CANCEL"}});
     }
 
     bool key(const Key& key) override {
+        if (!_latinOnly && _chinese.key(key)) return true;
         if (key.code == KeyCode::Enter) {
             auto done = _done;
             const std::string text = _field.get();
@@ -502,7 +517,7 @@ public:
             ui.keyCap(6, TOP + 5 + i * 16, LEFT[i].key, LEFT[i].label);
             ui.keyCap(126, TOP + 5 + i * 16, RIGHT[i].key, RIGHT[i].label);
         }
-        ui.small(6, 106, "In a conversation, letters just type.", Dim);
+        ui.small(6, 106, "In chats, Fn+Space types Zhuyin.", Dim);
         ui.hints({{"ESC", "BACK"}});
     }
     bool key(const Key&) override { return false; }
@@ -541,8 +556,8 @@ std::unique_ptr<Screen> regionScreen(Ui& ui) {
 std::unique_ptr<Screen> pickScreen(Ui& ui, const char* title, std::vector<Option> options, int current, std::function<void(int)> chosen) {
     return std::make_unique<Pick>(ui, title, std::move(options), current, std::move(chosen));
 }
-std::unique_ptr<Screen> editScreen(Ui& ui, const char* title, const char* value, size_t maxBytes, std::function<void(const char*)> done) {
-    return std::make_unique<Edit>(ui, title, value, maxBytes, std::move(done));
+std::unique_ptr<Screen> editScreen(Ui& ui, const char* title, const char* value, size_t maxBytes, std::function<void(const char*)> done, bool latinOnly) {
+    return std::make_unique<Edit>(ui, title, value, maxBytes, std::move(done), latinOnly);
 }
 std::unique_ptr<Screen> confirmScreen(Ui& ui, const char* question, const char* detail, std::function<void()> yes) {
     return std::make_unique<Confirm>(ui, question, detail, std::move(yes));

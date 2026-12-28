@@ -1,4 +1,5 @@
 // Conversations: the list, one conversation with its message box, and what can be done with a message.
+#include "lcd/chinese.h"
 #include "lcd/ui.h"
 #include <algorithm>
 #include <cstring>
@@ -8,8 +9,6 @@ namespace Orchid::Lcd {
 namespace {
 
 bool isLetter(const Key& key, char c) { return key.code == KeyCode::Char && !key.fn && (key.ch | 0x20) == c; }
-bool isLeft(const Key& key) { return key.code == KeyCode::Left || (key.code == KeyCode::Char && key.ch == ','); }
-bool isRight(const Key& key) { return key.code == KeyCode::Right || (key.code == KeyCode::Char && key.ch == '/'); }
 
 class Chats : public Screen {
     static constexpr int ROWS = 6;
@@ -118,6 +117,7 @@ class Conversation : public Screen {
     uint32_t _key;
     bool _channel;
     TextField _field{200};
+    ChineseTyping _chinese{ui, _field};
     uint32_t _reply = 0;        // packet being answered
     char _replyTag[8] = "";
     bool _picking = false;
@@ -239,13 +239,13 @@ public:
         snprintf(name, sizeof(name), "%s%s", c->channel ? "# " : "", c->name);
 
         // The message box grows with the text.
-        TextLine lines[14];
-        const bool writing = !_field.get().empty();
-        const int rows = std::min<int>(3, wrap(ui, _field.get().c_str(), WIDTH - 20, lines, 14));
-        const int boxHeight = rows * ROW + 3 + (_reply ? 13 : 0);
+        const bool writing = !_field.get().empty() || _chinese.composing(), guide = _chinese.guide();
+        const int rows = guide ? 1 : std::min<int>(3, _chinese.lines(WIDTH - 20));
+        const bool showReply = _reply && !guide;
+        const int boxHeight = rows * ROW + 3 + (showReply ? 13 : 0);
         const int boxTop = HEIGHT - HINTS - boxHeight - 1;
 
-        int bottom = boxTop - 2;
+        int bottom = boxTop - 2 - (_chinese.choosing() ? ChineseTyping::CHOICES : 0);
         uint32_t index = _picking ? _anchor : c->count - 1;
         if (_picking) bottom += _offset;
         if (!c->count) ui.empty(c->channel ? "No messages in this channel yet" : "No messages yet");
@@ -272,16 +272,19 @@ public:
         ui.g.fillRect(0, boxTop - 1, WIDTH, HEIGHT - boxTop + 1, Bg);
         ui.g.drawRoundRect(4, boxTop, WIDTH - 8, boxHeight, 4, writing ? Accent : Line);
         int y = boxTop + 1;
-        if (_reply) {
+        if (guide) _chinese.drawGuide(TOP);
+        if (_chinese.choosing()) _chinese.drawChoices(boxTop - 1 - ChineseTyping::CHOICES);
+        if (showReply) {
             char label[32];
             snprintf(label, sizeof(label), "Reply to %s", _replyTag);
             ui.small(9, y + 1, label, Accent);
             y += 13;
         }
-        if (writing) drawField(ui, _field, 9, y, WIDTH - 20, 3);
-        else ui.small(9, y + 3, _channel && c->slot < 0 ? "This channel was removed" : "Just start typing", Dim);
+        if (writing) _chinese.draw(9, y, WIDTH - 20, rows);
+        else ui.small(9, y + 3, _channel && c->slot < 0 ? "This channel was removed" : _chinese.on() ? "Type in Zhuyin" : "Just start typing", Dim);
 
         if (_picking) ui.hints({{"ENTER", "CHOOSE"}, {"FN+ARROWS", "MOVE"}, {"ESC", "DONE"}});
+        else if (_chinese.on()) _chinese.hints(writing ? "SEND" : "");
         else if (writing) {
             char left[16];
             snprintf(left, sizeof(left), "%u LEFT", (unsigned)(_field.max() - _field.get().size()));
@@ -292,6 +295,7 @@ public:
     bool key(const Key& key) override {
         Chat* c = chat();
         if (!c) { ui.back(); return true; }
+        if (!_picking && _chinese.key(key)) return true;
         if (key.code == KeyCode::Up || key.code == KeyCode::Down) {
             pick(key.code == KeyCode::Up);
             return true;
@@ -570,14 +574,19 @@ void TextField::insert(const char* text) {
     _cursor += n;
 }
 
-size_t drawField(Ui& ui, const TextField& field, int x, int y, int width, int rows) {
+size_t drawField(Ui& ui, const TextField& field, int x, int y, int width, int rows, size_t markStart, size_t markEnd) {
     TextLine lines[14];
     const char* text = field.get().c_str();
     const size_t n = wrap(ui, text, width, lines, 14);
     size_t at = 0;
     while (at + 1 < n && field.cursor() >= lines[at + 1].start) ++at;
     const size_t top = at + 1 > (size_t)rows ? at + 1 - rows : 0;
-    for (size_t i = top; i < n && i < top + rows; ++i) ui.text(x, y + (i - top) * ROW, text + lines[i].start, Ink, WIDTH, lines[i].length);
+    for (size_t i = top; i < n && i < top + rows; ++i) {
+        const size_t start = lines[i].start, end = start + lines[i].length;
+        ui.text(x, y + (i - top) * ROW, text + start, Ink, WIDTH, lines[i].length);
+        const size_t from = std::max(markStart, start), to = std::min(markEnd, end);
+        if (from < to) ui.g.drawFastHLine(x + ui.textWidth(text + start, from - start), y + (i - top) * ROW + 16, ui.textWidth(text + from, to - from), Accent);
+    }
     const int length = std::max(0, (int)field.cursor() - (int)lines[at].start);
     ui.g.fillRect(x + std::min(ui.textWidth(text + lines[at].start, length), width), y + (at - top) * ROW + 1, 2, 14, Accent);
     return n;
