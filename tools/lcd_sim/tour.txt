@@ -1,0 +1,99 @@
+text 11223304 all 0 Radio check
+text 11223302 me 0 On my way
+key enter
+type Leaving now
+key enter
+ack 11223302
+key esc
+text me all 1 Trail is open again
+ack 11223303
+text 11223303 all 1 Bring a jacket 👍
+text 11223302 all 1 I can drive
+text 11223301 all 1 太好了! 幾點出發?
+react 11223302 all 1 👍
+text 11223301 me 0 到了嗎?
+key esc
+shot shots/01-chats.ppm
+key /
+shot shots/02-channels.ppm
+key enter
+shot shots/03-chat.ppm
+type 8:00 at the gate. I can bring two people
+shot shots/04-write.ppm
+fn e
+shot shots/05-emoji.ppm
+key /
+key enter
+shot shots/06-write2.ppm
+key enter
+wait 300
+shot shots/07-sent.ppm
+ack 11223303
+key up
+key up
+key up
+shot shots/08-pick.ppm
+key enter
+shot shots/09-actions.ppm
+key 3
+wait 200
+shot shots/10-reacted.ppm
+fn q
+shot shots/11-quick.ppm
+key esc
+key esc
+key tab
+shot shots/12-menu.ppm
+key 2
+wait 300
+shot shots/13-nodes.ppm
+key enter
+wait 300
+shot shots/14-node.ppm
+key esc
+key tab
+key 3
+wait 300
+shot shots/15-compass.ppm
+key tab
+packets
+key 4
+wait 300
+shot shots/16-monitor.ppm
+key tab
+key 5
+wait 200
+shot shots/17-stats.ppm
+key tab
+key 6
+wait 200
+shot shots/18-settings.ppm
+key down
+key down
+key enter
+shot shots/19-region.ppm
+key esc
+pin 482915
+shot shots/20-pin.ppm
+pin none
+key esc
+key h
+shot shots/21-help.ppm
+key esc
+key n
+wait 300
+key /
+type ri
+wait 300
+shot shots/22-find.ppm
+key button
+wait 500
+key a
+shot shots/23-dark.ppm
+wait 4000
+text 11223301 me 0 Are you there?
+key button
+key esc
+wait 300
+key esc
+shot shots/24-after.ppm

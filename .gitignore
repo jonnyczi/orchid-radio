@@ -1,0 +1,76 @@
+# --- Build firmware (PlatformIO) ---
+.pio/
+.pio-core/
+build/
+dist/
+*.bin
+*.elf
+*.map
+
+# --- Python ---
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+
+# --- Local data and output of the map generator ---
+*.pbf
+*.pbf.part
+*.osm.mmap
+*.mmap
+.pbf_cache/
+tiles/
+tiles_*/
+maps/
+scratch/
+log_serial.txt
+orchid_serial.log
+
+# --- Native tools ---
+# The build and the tests need the sources, so those are kept.
+# Programs, compiler caches and toolchains stay local.
+/tools/.toolchain/
+/tools/native/*
+!/tools/native/*.c
+!/tools/native/*.h
+!/tools/native/*.sh
+!/tools/native/*.py
+!/tools/native/README.md
+!/tools/native/libmapcore/
+!/tools/native/libmapcore/**
+# Of zlib only the code that is compiled
+!/tools/native/third_party/
+!/tools/native/third_party/zlib/
+/tools/native/third_party/zlib/*
+!/tools/native/third_party/zlib/*.c
+!/tools/native/third_party/zlib/*.h
+!/tools/native/third_party/zlib/LICENSE
+/tools/native/.zig-cache/
+/tools/auto_flash_and_monitor.py
+/tools/tests/test_native.py
+
+# --- Reference material (local only) ---
+reference/
+M5PaperMono-PowerDemo-main/
+M5Burner*.zip
+
+# --- Session notes ---
+.agents/
+.codex/
+HANDOFF_PROMPT.md
+README_INTERNAL.md
+
+# --- Local design studies ---
+/mockups/
+
+# --- Editors and operating systems ---
+.vscode/
+.idea/
+*.code-workspace
+.DS_Store
+Thumbs.db
+
+# --- Archives and logs ---
+*.zip
+*.7z
+*.log

@@ -1,0 +1,51 @@
+name: Something does not work
+description: Report a problem with Orchid Radio
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **Everything here is public.** Leave out channel links and QR codes, keys, settings files (`.cfg`) and your position.
+        Hide them in photos too.
+  - type: dropdown
+    id: device
+    attributes:
+      label: Device
+      options: [Cardputer ADV with Cap LoRa, PaperMono, Another device]
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Version
+      description: "Cardputer: Menu, Stats, bottom line. PaperMono: Settings, Storage & info."
+      placeholder: 0.1.0
+    validations:
+      required: true
+  - type: dropdown
+    id: install
+    attributes:
+      label: Installed with
+      options: [Launcher, USB, I do not know]
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: What did you do, and what happened?
+      placeholder: |
+        1. Opened ...
+        2. Pressed ...
+        It showed ... but I expected ...
+    validations:
+      required: true
+  - type: dropdown
+    id: again
+    attributes:
+      label: Does it happen again when you repeat it?
+      options: [Every time, Sometimes, Only once]
+  - type: textarea
+    id: more
+    attributes:
+      label: Anything else?
+      description: Radio region and preset, phone and app version, photos, serial output.

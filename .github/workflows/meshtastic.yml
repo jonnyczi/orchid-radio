@@ -1,0 +1,83 @@
+name: Check for a new Meshtastic version
+
+on:
+  schedule:
+    - cron: '23 5 * * 1' # Mondays
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pull-requests: write
+  issues: write
+
+concurrency: meshtastic-update
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          submodules: recursive
+
+      - name: Look for a newer official release
+        id: look
+        run: |
+          have=$(git ls-tree HEAD meshtastic | awk '{print $3}')
+          # Newest published release, previews included, but never one marked as withdrawn.
+          tag=$(gh api 'repos/meshtastic/firmware/releases?per_page=30' \
+            --jq '[.[] | select(.draft | not) | select(.name | test("revoked"; "i") | not)] | sort_by(.published_at) | last | .tag_name')
+          [[ $tag =~ ^v[0-9]+\.[0-9]+\.[0-9]+\.[0-9a-f]+$ ]] || { echo "Unexpected version name"; exit 1; }
+          refs=$(git ls-remote https://github.com/meshtastic/firmware.git "refs/tags/$tag" "refs/tags/$tag^{}")
+          new=$(tail -1 <<< "$refs" | cut -f1)
+          git -C meshtastic fetch --quiet --filter=tree:0 origin "$have" "$new"
+          echo "Have $have, newest is $tag ($new)"
+          # An older branch can get a release after ours: only go forward.
+          if [ "$have" = "$new" ] || [ "$(git -C meshtastic log -1 --format=%ct "$new")" -le "$(git -C meshtastic log -1 --format=%ct "$have")" ]; then
+            echo "Up to date."
+          elif [ -n "$(gh pr list --state all --head "meshtastic-$tag" --json number --jq '.[].number')" ] ||
+               [ -n "$(gh issue list --state all --search "\"Meshtastic $tag\" in:title" --json number --jq '.[].number')" ]; then
+            echo "$tag was reported before."
+          else
+            echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          fi
+
+      - uses: ./.github/actions/platformio
+        if: steps.look.outputs.tag
+        with:
+          env: update
+      - uses: ./.github/actions/linux-build
+        if: steps.look.outputs.tag
+
+      - name: Build and test with it
+        if: steps.look.outputs.tag
+        id: try
+        continue-on-error: true
+        env:
+          TAG: ${{ steps.look.outputs.tag }}
+        run: tools/update_meshtastic.sh "$TAG" 2>&1 | tee "$RUNNER_TEMP/update.log"
+        shell: bash
+
+      - name: Report
+        if: steps.look.outputs.tag
+        env:
+          TAG: ${{ steps.look.outputs.tag }}
+          RESULT: ${{ steps.try.outcome }}
+        run: |
+          link="https://github.com/meshtastic/firmware/releases/tag/$TAG"
+          if [ "$RESULT" = success ]; then
+            git config user.name github-actions
+            git config user.email 41898282+github-actions[bot]@users.noreply.github.com
+            git switch -c "meshtastic-$TAG"
+            git add meshtastic
+            git commit -m "core: update official Meshtastic to $TAG"
+            git push origin "meshtastic-$TAG"
+            gh pr create --head "meshtastic-$TAG" --title "Meshtastic $TAG" --body "Both firmwares build with [$TAG]($link) and the mesh, app and remote control tests pass. Please try it on a device before merging."
+          else
+            { echo "Orchid Radio does not build or pass its tests with [$TAG]($link) yet. The end of the log:"; echo '```'
+              tail -c 5000 "$RUNNER_TEMP/update.log"; echo '```'; } > body.md
+            gh issue create --title "Meshtastic $TAG needs changes" --body-file body.md
+          fi

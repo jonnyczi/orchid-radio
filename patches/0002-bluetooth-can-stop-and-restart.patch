@@ -1,0 +1,65 @@
+diff --git a/src/nimble/NimbleBluetooth.cpp b/src/nimble/NimbleBluetooth.cpp
+index b5a3376..5d39dd2 100644
+--- a/src/nimble/NimbleBluetooth.cpp
++++ b/src/nimble/NimbleBluetooth.cpp
+@@ -12,6 +12,16 @@
+ #include "mesh/Throttle.h"
+ #include "mesh/mesh-pb-constants.h"
+ #include "sleep.h"
++#ifdef ARCH_ESP32
++// ~BLEService() is private, and nothing in the library calls it on deinit(): see deinit() below.
++#include <map>
++#include <sstream>
++#include <string>
++#include <vector>
++#define private public
++#include <BLEService.h>
++#undef private
++#endif
+ #include <BLE2904.h>
+ #include <BLEAdvertising.h>
+ #include <BLEDevice.h>
+@@ -876,7 +886,23 @@ void NimbleBluetooth::deinit()
+     digitalWrite(BLE_LED, LED_STATE_OFF);
+ #endif
+ 
+-    BLEDevice::deinit(true);
++    // Keep the memory: releasing it makes BLEDevice::init() refuse to run again before a reboot,
++    // while setup() expects to be called again.
++    // deinit() deletes the server but not its services, about 4 KB each time.
++    std::vector<BLEService *> services;
++    std::vector<BLECharacteristic *> characteristics = {BatteryCharacteristic, fromNumCharacteristic, logRadioCharacteristic};
++    if (bleServer) {
++        services = {bleServer->getServiceByUUID(MESH_SERVICE_UUID), bleServer->getServiceByUUID(BLEUUID((uint16_t)0x180f))};
++        if (services[0]) {
++            characteristics.push_back(services[0]->getCharacteristic(TORADIO_UUID));
++            characteristics.push_back(services[0]->getCharacteristic(FROMRADIO_UUID));
++        }
++    }
++    BLEDevice::deinit(false);
++    for (BLECharacteristic *c : characteristics) // null is fine to delete
++        delete c;
++    for (BLEService *s : services)
++        delete s;
+     bleServer = nullptr;             // deleted by deinit(); clear the dangling copy
+     BatteryCharacteristic = nullptr; // freed by deinit; clear so updateBatteryLevel() won't touch it
+     fromNumCharacteristic = nullptr; // freed by deinit; a late onNowHasData() must not notify freed memory
+diff --git a/src/platform/esp32/main-esp32.cpp b/src/platform/esp32/main-esp32.cpp
+index bd6f5b5..005334a 100644
+--- a/src/platform/esp32/main-esp32.cpp
++++ b/src/platform/esp32/main-esp32.cpp
+@@ -120,8 +120,14 @@ static const char *getBluetoothReleaseReason()
+ #endif
+ 
+ #if !defined(CONFIG_IDF_TARGET_ESP32S2) && !MESHTASTIC_EXCLUDE_BLUETOOTH
++/// Set while Bluetooth must stay off although it is enabled in the settings (sleep modes, Wi-Fi).
++bool bluetoothPaused = false;
++
+ void setBluetoothEnable(bool enable)
+ {
++    if (enable && bluetoothPaused)
++        return;
++
+     if (enable && bluetoothMemoryReleased) {
+         if (!shouldReleaseBluetoothMemory() && !bluetoothMemoryReleaseWarned) {
+             bluetoothMemoryReleaseWarned = true;

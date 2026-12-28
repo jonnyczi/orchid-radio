@@ -1,0 +1,26 @@
+name: PlatformIO
+description: Python, PlatformIO and the compilers it downloads
+inputs:
+  env:
+    description: The PlatformIO environment, for the cache
+    required: true
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-python@v7
+      with:
+        python-version: "3.12"
+    - uses: actions/cache@v6
+      with:
+        path: |
+          ~/.platformio
+          ~/.pio-objects
+        key: pio-${{ inputs.env }}-${{ hashFiles('meshtastic/platformio.ini', 'variant/*/platformio.ini', '.gitmodules') }}-${{ github.sha }}
+        restore-keys: |
+          pio-${{ inputs.env }}-${{ hashFiles('meshtastic/platformio.ini', 'variant/*/platformio.ini', '.gitmodules') }}-
+    - shell: bash
+      run: |
+        python3 -m pip install --quiet platformio Pillow
+        mkdir -p ~/.pio-objects
+        echo "PLATFORMIO_CORE_DIR=$HOME/.platformio" >> "$GITHUB_ENV"
+        echo "PLATFORMIO_BUILD_CACHE_DIR=$HOME/.pio-objects" >> "$GITHUB_ENV"

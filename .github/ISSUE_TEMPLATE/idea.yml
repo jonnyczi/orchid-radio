@@ -1,0 +1,11 @@
+name: Idea or another device
+description: Suggest something new
+labels: [enhancement]
+body:
+  - type: textarea
+    id: idea
+    attributes:
+      label: What would you like to do that you cannot do now?
+      description: For another device, give its exact name and radio, and say whether you can test on it.
+    validations:
+      required: true

@@ -1,0 +1,7 @@
+# For the map tools and their tests: python3 -m pip install -r requirements.txt
+Pillow>=10.0
+osmium>=3.6
+rich>=13.0
+requests>=2.31
+pyserial>=3.5
+pyshp>=2.3

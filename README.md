@@ -1,0 +1,118 @@
+# Orchid Radio
+
+**Meshtastic on pocket devices with a screen and a keyboard of their own. No phone needed, but the phone app works too.**
+
+<p>
+<img src="docs/images/cardputer/01-chats.png" width="32%" alt="Conversations: channels and people look different, with unread counts">
+<img src="docs/images/cardputer/03-chat.png" width="32%" alt="A channel with new messages in English, Chinese and emoji">
+<img src="docs/images/cardputer/13-nodes.png" width="32%" alt="Nodes with signal, distance in hops and when they were last heard">
+<img src="docs/images/cardputer/15-compass.png" width="32%" alt="Compass with the direction and distance of other nodes">
+<img src="docs/images/cardputer/16-monitor.png" width="32%" alt="Radio monitor">
+<img src="docs/images/cardputer/12-menu.png" width="32%" alt="Menu">
+</p>
+
+*Cardputer screens, with made-up names.*
+
+The radio side is the official [Meshtastic firmware](https://github.com/meshtastic/firmware), fetched when Orchid Radio
+is built: mesh, encryption, channels, settings and the Bluetooth link. Orchid Radio adds the screens on top, so it talks
+to every other Meshtastic node and follows official updates.
+
+## Devices
+
+| Device | State |
+|---|---|
+| **M5Stack Cardputer ADV** with Cap LoRa | Runs on the real device. Early version, expect rough edges |
+| **M5Stack PaperMono** with LoRa (C153) | **Never tried on a real device yet.** It builds and passes the automatic tests |
+
+## What it does
+
+- Chats in channels and encrypted direct messages: delivery marks, replies, reactions, emoji and quick replies.
+  Shows Traditional Chinese.
+- Node list with search, sorting, favorites, notes on signal and battery, traceroute and position requests.
+- Changes the settings of other nodes that accept this device as administrator, over the radio.
+- Works with the official Meshtastic app over Bluetooth, at the same time as the device's own screen.
+- Saves and loads all settings and channels as `.cfg` files on the SD card, the format the Meshtastic app uses.
+- Keeps receiving with the screen off, asleep between messages to save the battery.
+- PaperMono also: offline maps, alarms, clock, voice recorder and calculator.
+
+## Install
+
+Download the file for your device from [Releases](../../releases).
+
+**With [Launcher](https://github.com/bmorcelli/Launcher):** copy the file ending in `-launcher.bin` to the SD card and
+install it from Launcher. Launcher stays on the device. *This way has not been tried yet.*
+
+**Over USB:** the file ending in `-usb.bin` replaces everything on the device, **including Launcher and your settings**.
+
+```bash
+python3 -m pip install esptool
+# First a copy of what is on it now (8MB for the Cardputer, 16MB for the PaperMono):
+esptool --chip esp32s3 --port PORT read-flash 0 8MB backup.bin
+esptool --chip esp32s3 --port PORT write-flash 0 orchid-radio-...-usb.bin
+```
+
+That copy contains your private keys: keep it to yourself.
+
+**The SD card** needs no files. Fonts and emoji are in the firmware, and the device makes its own `OrchidRadio` folder for
+chats and settings files.
+
+At the first start, choose your region. To use the phone app, pair it in the app's Bluetooth list and type the number
+that the device shows.
+
+## Good to know
+
+- **Settings files hold your channel keys.** With "Also my private key" they hold your identity as well. Never use one
+  identity on two devices.
+- To administer another node, its owner first adds your public key there: Security, Admin key.
+- Wi-Fi updates are switched off for now. Install new versions with Launcher or USB.
+
+## Offline maps (PaperMono)
+
+Make a map on a computer from an OpenStreetMap extract, for example from [Geofabrik](https://download.geofabrik.de/),
+and copy the `.mmap` file into `/maps` on the SD card:
+
+```bash
+python3 -m pip install -r requirements.txt
+python3 tools/mmap_converter.py --tui
+```
+
+## Build it yourself
+
+```bash
+git clone --recurse-submodules https://github.com/jonnyczi/orchid-radio.git
+cd orchid-radio
+tools/build.sh cardputer        # or papermono; needs PlatformIO
+tools/package.sh cardputer mine # the files appear in dist/
+```
+
+| Folder | Contents |
+|---|---|
+| `meshtastic/` | The official firmware, a pinned version as a git submodule. Never edited |
+| `patches/` | The few changes it needs, applied by `tools/build.sh` |
+| `src/bridge/` | The only code that talks to the official firmware. Every interface uses it |
+| `src/lcd/` | Interface for small color screens with a keyboard |
+| `src/` | Interface for e-paper with touch |
+| `variant/` | One folder per device: pins, power, screen and keys |
+
+`tools/update_meshtastic.sh <version>` moves to another official version, builds, tests, and goes back if anything fails.
+GitHub looks for new versions every week.
+
+**Another device** needs a folder in `variant/` and, if its screen is similar, little else. The Cardputer's
+`board.cpp` is the example.
+
+## Credits and license
+
+Orchid Radio began as [MonoMesh](https://github.com/andrecolz/MonoMesh) by Andrea Colzani, a standalone Meshtastic
+client for the PaperMono. The e-paper interface, the map tools and the PaperMono hardware support are based on it.
+
+<details><summary>Photos of the e-paper interface, taken with MonoMesh</summary>
+
+<img src="docs/images/papermono/chat.jpg" width="23%" alt="Chat with touch keyboard"> <img src="docs/images/papermono/main-menu.jpg" width="23%" alt="Main menu"> <img src="docs/images/papermono/nodes-redacted.jpg" width="23%" alt="Node list, names hidden"> <img src="docs/images/papermono/alarms.jpg" width="23%" alt="Alarms">
+
+</details>
+
+GNU General Public License v3.0, see [LICENSE](LICENSE). Other components are listed in
+[THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+
+This is not an official Meshtastic product. "Meshtastic" is a trademark of Meshtastic LLC, which neither endorses nor is
+affiliated with this project.

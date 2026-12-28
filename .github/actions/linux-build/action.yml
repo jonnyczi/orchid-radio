@@ -1,0 +1,13 @@
+name: Linux build tools
+description: What the official firmware needs to run as a Linux program, and its command line client
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      run: |
+        sudo apt-get update -qq
+        sudo apt-get install -y -qq libbluetooth-dev libsdbus-c++-dev libgpiod-dev libyaml-cpp-dev libjsoncpp-dev \
+          openssl libssl-dev libulfius-dev liborcania-dev libusb-1.0-0-dev libi2c-dev libuv1-dev
+        python3 -m pip install --quiet meshtastic
+        # The tests give every group of nodes its own network.
+        sudo sysctl -q -w kernel.apparmor_restrict_unprivileged_userns=0 || true
