@@ -184,6 +184,8 @@ static void setupMesh() {
     addNode(0x11223301, "MEI", "Mei", 6.2, 0, 120, true, 100090000, 200090000, 81);
     addNode(0x11223302, "RIVR", "River cabin", -3, 0, 300, false, 99800000, 199880000, 64);
     addNode(0x11223303, "HILL", "Hilltop relay station", 5.5, 0, 360, false, 100300000, 200180000, 101);
+    auto& hill = Core::nodes.back();
+    hill.hasEnvironment = true; hill.temperature = 21.4f; hill.humidity = 55; hill.pressure = 1013;
     addNode(0x11223304, "CAMP", "Camp 2", -9, 1, 840, false, 99900000, 200400000);
     addNode(0x11223305, "屋頂", "家裡屋頂", -4, 2, 2160, false);
     addNode(0x11223306, "🐻", "Bear 🐻 mobile", 1, 3, 7200, false);

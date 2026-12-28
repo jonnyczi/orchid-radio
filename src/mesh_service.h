@@ -39,7 +39,7 @@ struct MeshNode {
     char shortName[8] = "";
     float snr = 0.0f;
     float rssi = 0.0f;
-    uint8_t battery = 0;      // 0..100%
+    uint8_t battery = 0;      // 0..100%, 0 = unknown, over 100 = plugged in
     float voltage = 0.0f;     // Battery voltage in Volts (e.g. 4.12V)
     uint8_t role = 0;         // NodeRole (0=Client, 1=ClientMute, 2=Router)
     uint32_t lastHeard = 0;   // millis()
@@ -64,7 +64,7 @@ struct MeshNode {
     uint8_t mac[6] = {0};
     bool hasMac = false;
     bool hasEnvMetrics = false;
-    float temperature = 0.0f;   // °C (EnvironmentMetrics)
+    float temperature = 0.0f;   // °C (EnvironmentMetrics); NAN when not measured, like the next two
     float humidity = 0.0f;      // % (EnvironmentMetrics)
     float pressure = 0.0f;      // hPa (EnvironmentMetrics)
     float iaq = 0.0f;           // IAQ index (EnvironmentMetrics.iaq)

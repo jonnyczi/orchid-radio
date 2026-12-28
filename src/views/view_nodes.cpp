@@ -11,6 +11,12 @@
 
 namespace Orchid {
 
+static void batteryText(char* out, size_t size, uint8_t battery) {
+    if (battery > 100) snprintf(out, size, "plugged in");
+    else if (battery) snprintf(out, size, "%u%%", (unsigned)battery);
+    else snprintf(out, size, "--");
+}
+
 using namespace SWSettings;
 
 static constexpr int NODE_CARD_H = 80;
@@ -255,25 +261,24 @@ void ViewNodes::drawTraceroutePanel(M5GFX& gfx) {
         gfx.setTextSize(1);
         gfx.setTextColor(TFT_BLACK, TFT_WHITE);
         gfx.setTextDatum(textdatum_t::top_left);
-        char l1[80];
+        char l1[80], power[16];
+        batteryText(power, sizeof(power), infoNode->battery);
         if (infoNode->hasMac) {
-            snprintf(l1, sizeof(l1), "MAC: %02x:%02x:%02x:%02x:%02x:%02x | Bat %u%% %.2fV",
+            snprintf(l1, sizeof(l1), "MAC: %02x:%02x:%02x:%02x:%02x:%02x | Bat %s %.2fV",
                      infoNode->mac[0], infoNode->mac[1], infoNode->mac[2], infoNode->mac[3], infoNode->mac[4],
-                     infoNode->mac[5], (unsigned)infoNode->battery, infoNode->voltage);
+                     infoNode->mac[5], power, infoNode->voltage);
         } else {
-            snprintf(l1, sizeof(l1), "MAC: -- | Bat %u%% %.2fV", (unsigned)infoNode->battery, infoNode->voltage);
+            snprintf(l1, sizeof(l1), "MAC: -- | Bat %s %.2fV", power, infoNode->voltage);
         }
         drawStringEllipsized(gfx, l1, 36, 416, 400);
 
         char l2[80];
         if (infoNode->hasEnvMetrics) {
-            if (infoNode->pm25 > 0.0f) {
-                snprintf(l2, sizeof(l2), "Environment: %.1fC %.0f%% %.0fhPa IAQ %.0f PM2.5 %.0f", infoNode->temperature,
-                         infoNode->humidity, infoNode->pressure, infoNode->iaq, infoNode->pm25);
-            } else {
-                snprintf(l2, sizeof(l2), "Environment: %.1fC %.0f%% %.0fhPa IAQ %.0f", infoNode->temperature,
-                         infoNode->humidity, infoNode->pressure, infoNode->iaq);
-            }
+            char weather[40];
+            Core::weatherText(weather, sizeof(weather), infoNode->temperature, infoNode->humidity, infoNode->pressure);
+            int used = snprintf(l2, sizeof(l2), "Environment: %s", weather);
+            if (infoNode->iaq > 0) used += snprintf(l2 + used, sizeof(l2) - used, " IAQ %.0f", infoNode->iaq);
+            if (infoNode->pm25 > 0) snprintf(l2 + used, sizeof(l2) - used, " PM2.5 %.0f", infoNode->pm25);
         } else {
             snprintf(l2, sizeof(l2), "Environment: no telemetry data");
         }
@@ -337,7 +342,8 @@ void ViewNodes::drawCard(M5GFX& gfx, const MeshNode& node, int cardY) {
     char hops[12], battery[12], details[96], role[12], age[20], status[64];
     if (node.hopsKnown) snprintf(hops, sizeof(hops), "%uhop", (unsigned)node.hopsAway);
     else snprintf(hops, sizeof(hops), "?hop");
-    if (node.battery > 0) snprintf(battery, sizeof(battery), "Bat %u%%", (unsigned)node.battery);
+    if (node.battery > 100) snprintf(battery, sizeof(battery), "Plugged in");
+    else if (node.battery) snprintf(battery, sizeof(battery), "Bat %u%%", (unsigned)node.battery);
     else snprintf(battery, sizeof(battery), "Bat --");
     int used = snprintf(details, sizeof(details), "%s | %.1fdB | %s | %s", node.idStr, node.snr, hops, battery);
     if (onMap(node) && node.nodeNum != MeshService::getInstance().getLocalNodeNum() && node.distanceKm > 0)
@@ -455,7 +461,11 @@ void ViewNodes::drawNodePage(M5GFX& gfx, const MeshNode& node) {
     else snprintf(line, sizeof(line), "Heard %s, %u hop%s away", text, node.hopsAway, node.hopsAway == 1 ? "" : "s");
     print(line);
     int used = snprintf(line, sizeof(line), "Signal %.1f dB", node.snr);
-    if (node.battery) used += snprintf(line + used, sizeof(line) - used, "  Battery %u%%", node.battery);
+    if (node.battery) {
+        char power[16];
+        batteryText(power, sizeof(power), node.battery);
+        used += snprintf(line + used, sizeof(line) - used, "  Battery %s", power);
+    }
     if (node.voltage > 0) snprintf(line + used, sizeof(line) - used, " %.2fV", node.voltage);
     print(self ? strstr(line, "Battery") ? strstr(line, "Battery") : "Battery unknown" : line);
     if (!onMap(node)) snprintf(line, sizeof(line), "No position");
@@ -464,7 +474,7 @@ void ViewNodes::drawNodePage(M5GFX& gfx, const MeshNode& node) {
     print(line);
     print(node.keyVerified ? "Key verified in person" : node.hasPublicKey ? "Key known, not verified" : "Key not known yet");
     if (node.hasEnvMetrics) {
-        snprintf(line, sizeof(line), "%.1fC  %.0f%%  %.0fhPa", node.temperature, node.humidity, node.pressure);
+        Core::weatherText(line, sizeof(line), node.temperature, node.humidity, node.pressure, "  ");
         print(line);
     } else if (node.statusText[0]) {
         print(node.statusText);

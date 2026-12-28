@@ -27,10 +27,14 @@ static void printState()
                    s.channels[i].name, s.channels[i].pskLen);
     std::vector<Core::Node> nodes;
     Core::readNodes(nodes);
-    for (const auto &n : nodes)
-        printf("UI node !%08x %s/%s key=%d pos=%d lat=%d lon=%d fav=%d ign=%d mute=%d verified=%d bat=%d\n", n.num, n.longName,
+    for (const auto &n : nodes) {
+        char weather[40] = "";
+        if (n.hasEnvironment)
+            Core::weatherText(weather, sizeof(weather), n.temperature, n.humidity, n.pressure);
+        printf("UI node !%08x %s/%s key=%d pos=%d lat=%d lon=%d fav=%d ign=%d mute=%d verified=%d bat=%d weather=%s\n", n.num, n.longName,
                n.shortName, n.hasKey, n.hasPosition, n.latI, n.lonI, n.favorite, n.ignored, n.muted, n.keyVerified,
-               n.hasBattery);
+               n.hasBattery ? n.battery : -1, weather);
+    }
 }
 
 static void printVerification()

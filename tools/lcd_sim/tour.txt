@@ -58,6 +58,12 @@ key enter
 wait 300
 shot shots/14-node.ppm
 key esc
+key down
+key down
+key enter
+wait 300
+shot shots/55-weather.ppm
+key esc
 key tab
 key 3
 wait 300

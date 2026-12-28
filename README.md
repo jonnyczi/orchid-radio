@@ -49,6 +49,9 @@ to every other Meshtastic node and follows official updates.
 | Rarely used settings, or for hardware these devices lack | No | Yes |
 | Add a channel from a QR code or link | Not yet | Yes |
 | Search in messages | Not yet | Yes |
+| Battery and radio readings of other nodes | Yes | Yes |
+| Weather that other nodes send | Latest reading | Yes |
+| Sensors plugged into this device | No | No |
 | Map | PaperMono only | Yes |
 
 ### Was my message received?

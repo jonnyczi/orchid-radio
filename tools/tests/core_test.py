@@ -15,6 +15,7 @@ import threading
 import time
 
 import meshtastic.tcp_interface
+from meshtastic.protobuf import telemetry_pb2
 from meshtastic import portnums_pb2
 from pubsub import pub
 
@@ -290,6 +291,18 @@ def nodes(a, b, ida, idb):
         check(f"{what} request is answered", a.ui(f"{expected} id={2100 + i}", mark, 45))
         time.sleep(2)
     check("position arrives", a.state(f"node {idb} .*pos=1"))
+    # What a node with sensors on USB power sends
+    c = b.connect()
+    reading = telemetry_pb2.Telemetry()
+    reading.environment_metrics.temperature = 21.4
+    reading.environment_metrics.barometric_pressure = 1013
+    c.sendData(reading, ida, portnums_pb2.PortNum.TELEMETRY_APP)
+    check("another node's weather is kept", a.state(f"node {idb} .*weather=21.4C 1013hPa"))
+    reading = telemetry_pb2.Telemetry()
+    reading.device_metrics.battery_level = 101
+    c.sendData(reading, ida, portnums_pb2.PortNum.TELEMETRY_APP)
+    check("a node on USB power is told apart", a.state(f"node {idb} .*bat=101 weather=21.4C"))
+    b.close()
     for what, query, expected in (
             ("lists everyone", "0 1 0 0", "total=2 rows=2: ALFA BRVO"),
             ("leaves ourselves out", "2 0 0 0", "total=1 rows=1: BRVO"),

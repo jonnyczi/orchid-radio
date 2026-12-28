@@ -331,9 +331,20 @@ class Listener : public MeshModule
         case meshtastic_PortNum_ADMIN_APP:
             remoteAnswered(mp);
             break;
+        case meshtastic_PortNum_TELEMETRY_APP: {
+            // The official code keeps other nodes' weather only while this node sends weather of its own.
+            static meshtastic_Telemetry t;
+            t = meshtastic_Telemetry_init_default;
+            if (!isFromUs(&mp) && pb_decode_from_bytes(payload.bytes, payload.size, &meshtastic_Telemetry_msg, &t) &&
+                t.which_variant == meshtastic_Telemetry_environment_metrics_tag) {
+                const auto &env = t.variant.environment_metrics;
+                if (env.has_temperature || env.has_relative_humidity || env.has_barometric_pressure) // else a request
+                    nodeDB->updateTelemetry(from, t, RX_SRC_RADIO);
+            }
+        }
+            [[fallthrough]];
         case meshtastic_PortNum_NODEINFO_APP:
         case meshtastic_PortNum_POSITION_APP:
-        case meshtastic_PortNum_TELEMETRY_APP:
             if (!mp.decoded.request_id || !isToUs(&mp) || isFromUs(&mp))
                 break;
             e.type = EventType::Answer;
@@ -492,16 +503,16 @@ void fillNode(Node &out, const meshtastic_NodeInfoLite &in)
     meshtastic_DeviceMetrics metrics;
     if (nodeDB->copyNodeTelemetry(in.num, metrics)) {
         out.hasBattery = metrics.has_battery_level;
-        out.battery = std::min<uint32_t>(metrics.battery_level, 100);
+        out.battery = std::min<uint32_t>(metrics.battery_level, 101);
         out.voltage = metrics.has_voltage ? metrics.voltage : 0;
     }
     meshtastic_EnvironmentMetrics env;
     if (nodeDB->copyNodeEnvironment(in.num, env)) {
-        out.hasEnvironment = true;
-        out.temperature = env.temperature;
-        out.humidity = env.relative_humidity;
-        out.pressure = env.barometric_pressure;
-        out.iaq = env.iaq;
+        out.temperature = env.has_temperature ? env.temperature : NAN;
+        out.humidity = env.has_relative_humidity ? env.relative_humidity : NAN;
+        out.pressure = env.has_barometric_pressure ? env.barometric_pressure : NAN;
+        out.iaq = env.has_iaq ? env.iaq : 0;
+        out.hasEnvironment = env.has_temperature || env.has_relative_humidity || env.has_barometric_pressure;
     }
     meshtastic_StatusMessage status;
     if (nodeDB->copyNodeStatus(in.num, status))

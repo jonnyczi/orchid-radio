@@ -4,6 +4,8 @@
 // The official code runs on the Arduino loop task, the UI on its own task. Nothing on this side of
 // the header may touch official objects: the UI reads copies and posts commands. No official header
 // is included here, because several of its type names (MeshService, Module, ...) clash with ours.
+#include <cmath>
+#include <cstdio>
 #include <stddef.h>
 #include <stdint.h>
 #include <string>
@@ -45,15 +47,29 @@ struct Node {
     int32_t lonI;
     int32_t altitude;
     bool hasBattery;
-    uint8_t battery;
+    uint8_t battery;  // percent, over 100 = plugged in
     float voltage;
     bool hasEnvironment;
-    float temperature;
+    float temperature; // NAN when the node has no such sensor, like the next two
     float humidity;
     float pressure;
-    float iaq;
+    float iaq;        // 0 = unknown
     char status[41];
 };
+
+/// "21.4C 55% 1013hPa", leaving out what the node does not measure.
+inline void weatherText(char* out, size_t size, float temperature, float humidity, float pressure, const char* gap = " ") {
+    int used = 0;
+    *out = '\0';
+    const auto add = [&](const char* format, float value) {
+        if (std::isnan(value) || used >= (int)size) return;
+        if (used) used += snprintf(out + used, size - used, "%s", gap);
+        if (used < (int)size) used += snprintf(out + used, size - used, format, value);
+    };
+    add("%.1fC", temperature);
+    add("%.0f%%", humidity);
+    add("%.0fhPa", pressure);
+}
 
 // Which nodes the UI wants copied, and in what order. The default suits a device that copies them all.
 enum class NodeSort : uint8_t { Heard, Name, Signal, Distance };

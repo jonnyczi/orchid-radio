@@ -268,7 +268,11 @@ public:
         ui.keyCap(columns[1], y, "B", "Battery");
         ui.keyCap(columns[2], y, "M", _node.muted ? "Unmute" : "Mute");
         y += 16;
-        ui.keyCap(columns[0], y, "A", "Change its settings");
+        ui.keyCap(columns[0], y, "A", "Its settings");
+        if (_node.hasEnvironment) {
+            Core::weatherText(line, sizeof(line), _node.temperature, _node.humidity, _node.pressure);
+            ui.smallRight(WIDTH - 4, y, line, Ink);
+        }
         ui.hints({{"U", "NAME"}, {"I", _node.ignored ? "UNIGNORE" : "IGNORE"}, {"DEL", "REMOVE"}, {"ESC", "BACK"}});
     }
 
