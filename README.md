@@ -22,7 +22,7 @@ to every other Meshtastic node and follows official updates.
 
 | Device | State |
 |---|---|
-| **M5Stack Cardputer ADV** with Cap LoRa | Runs on the real device. Early version, expect rough edges |
+| **M5Stack Cardputer ADV** with Cap LoRa | Runs on the real device, with the Android app and remote administration of another node. Early version, expect rough edges |
 | **M5Stack PaperMono** with LoRa (C153) | **Never tried on a real device yet.** It builds and passes the automatic tests |
 
 ## What it does
@@ -70,7 +70,8 @@ report who received a channel message.
 Download the file for your device from [Releases](../../releases).
 
 **With [Launcher](https://github.com/bmorcelli/Launcher):** copy the file ending in `-launcher.bin` to the SD card and
-install it from Launcher. Launcher stays on the device. *This way has not been tried yet.*
+install it from Launcher. Launcher stays on the device. Tried on the Cardputer ADV, where it
+also took over the settings of the official firmware. Do not choose an option with "all data" if you want to keep them.
 
 **Over USB:** the file ending in `-usb.bin` replaces everything on the device, **including Launcher and your settings**.
 
