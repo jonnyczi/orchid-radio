@@ -125,6 +125,7 @@ struct ChatMessage {
     bool isAcked = false;
     bool isFailed = false;
     bool isSending = false;
+    bool isRelayed = false; // direct message: a neighbor passed it on, the recipient has not answered yet
     char timeStr[8] = "";
     char channelPreset[16] = "";
     uint32_t seq = 0;

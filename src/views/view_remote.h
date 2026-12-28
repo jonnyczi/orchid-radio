@@ -1,6 +1,7 @@
 #pragma once
 
 #include "view_base.h"
+#include "view_details.h"
 #include "../bridge/core.h"
 
 namespace Orchid {
@@ -14,7 +15,7 @@ public:
     void onExit() override;
     void draw(M5GFX& gfx) override;
     bool handleTouch(const TouchEvent& ev) override;
-    bool hasModal() const override { return _dialog != Dialog::None; }
+    bool hasModal() const override { return _dialog != Dialog::None || (!_details.closed() && _details.hasModal()); }
     void update() override;
     bool scrollPage(int8_t direction) override;
 
@@ -25,6 +26,7 @@ private:
     static constexpr int MAX_OPTIONS = 40;
 
     uint32_t _node = 0;
+    ViewDetails _details; // on top while it is open
     Core::Remote _state = {};   // as last read
     Core::Remote _wanted = {};  // with the change that is waiting for confirmation
     Core::RemoteSet _change = Core::RemoteSet::Name;

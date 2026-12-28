@@ -33,6 +33,13 @@ key up
 key up
 key up
 shot shots/08-pick.ppm
+key up
+key up
+key enter
+shot shots/54-own.ppm
+key esc
+key down
+key down
 key enter
 shot shots/09-actions.ppm
 key 3

@@ -200,6 +200,7 @@ class Conversation : public Screen {
     void actions();
 
 public:
+    bool isChannel() const { return _channel; }
     Conversation(Ui& ui, const Chat& chat) : Screen(ui), _key(chat.key), _channel(chat.channel) {
         if (chat.unread) {
             _firstUnread = chat.firstUnread;
@@ -387,6 +388,14 @@ public:
             if (sel) ui.selectRow(y, 18);
             ui.pill(20, y + 2, keys[i], sel ? Accent : Dim);
             ui.text(26, y + 1, labels[i], sel ? Bg : Ink);
+        }
+        if (_message.outgoing()) {
+            const bool channel = _conversation.isChannel();
+            const char* state = "Sending...";
+            if (_message.delivery == Delivery::Sent) state = channel ? "Sent, no relay heard" : "Passed on, not confirmed";
+            if (_message.delivery == Delivery::Confirmed) state = channel ? "Passed on by the mesh" : "Received";
+            if (_message.delivery == Delivery::Failed) state = "Not confirmed, may be lost";
+            ui.text(26, 68 + 2 * 18 + 1, state, _message.delivery == Delivery::Failed ? Red : _message.delivery == Delivery::Confirmed ? Green : Dim);
         }
         ui.title("This message");
         ui.hints({{"1-6", "REACT"}, {"ENTER", "CHOOSE"}, {"ESC", "BACK"}});

@@ -1,4 +1,5 @@
 // Settings of another node, and settings files on the SD card.
+#include "bridge/base64.h"
 #include "bridge/settings_files.h"
 #include "lcd/item_list.h"
 #include <cstring>
@@ -17,15 +18,7 @@ const char* labelOf(const std::vector<Option>& options, int value) {
     return "other";
 }
 
-std::string base64(const uint8_t* in, size_t size) {
-    static const char DIGITS[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-    std::string out;
-    for (size_t i = 0; i < size; i += 3) {
-        const uint32_t v = in[i] << 16 | (i + 1 < size ? in[i + 1] << 8 : 0) | (i + 2 < size ? in[i + 2] : 0);
-        for (int k = 0; k < 4; ++k) out += i + k > size ? '=' : DIGITS[v >> (18 - 6 * k) & 63];
-    }
-    return out;
-}
+std::unique_ptr<Screen> sectionsScreen(Ui& ui, uint32_t node); // 0 = this one
 
 // ---------------------------------------------------------------- another node
 
@@ -162,6 +155,7 @@ class Manage : public RemoteList {
             Core::readRemoteChannels();
             ui.open(std::make_unique<RemoteChannels>(ui, _node.c_str()));
         });
+        add("More settings", "", r.have, [this] { ui.open(sectionsScreen(ui, _num)); });
         add("Firmware", r.have & Core::HaveMetadata ? r.firmware : unknown, true, [] {});
         add("Restart it", "", r.have, [this] {
             ui.open(confirmScreen(ui, "Restart that node?", "It is back in about a minute.", [this] { change(S::Reboot, 0, [](Core::Remote&) {}); }));
@@ -196,7 +190,7 @@ public:
         if (denied) {
             ui.small(4, TOP + 24, "Its owner adds your key in the app:", Dim);
             ui.small(4, TOP + 37, "Security, Admin key. Your key is:", Dim);
-            const std::string key = base64(ui.status().publicKey, 32);
+            const std::string key = toBase64(ui.status().publicKey, 32);
             ui.text(4, TOP + 54, key.substr(0, 22).c_str(), Ink);
             ui.text(4, TOP + 71, key.substr(22).c_str(), Ink);
         }
@@ -211,6 +205,106 @@ public:
         return !refused() && ItemList::key(key);
     }
 };
+
+// ---------------------------------------------------------------- detailed settings, of this node or another
+
+class Details : public ItemList {
+    uint32_t _node;
+    uint8_t _section;
+    Core::SectionState _now = {};
+    std::vector<uint8_t> _fields;
+
+    const char* name() const override { return Core::section(_section).label; }
+
+    std::string display(const Core::Field& f, const Core::FieldValue& v) const {
+        if (f.kind == Core::FieldKind::Toggle) return v.number ? "on" : "off";
+        if (f.kind == Core::FieldKind::Text || f.kind == Core::FieldKind::Key) return !*v.text ? "none" : f.flags & Core::FieldSecret ? "***" : v.text;
+        for (int i = 0; i < f.optionCount; ++i) if (f.options[i].value == v.number) return f.options[i].label;
+        return std::to_string(v.number);
+    }
+
+    void set(uint8_t index, const Core::FieldValue& value) {
+        const auto send = [&ui = ui, section = _section, index, value, this] {
+            *_now.done = *_now.error = 0; // the same outcome again is news too
+            if (!Core::changeField(section, index, value)) ui.toast("Still busy, please wait");
+        };
+        if (Core::field(_section, index)->flags & Core::FieldRisky)
+            ui.open(confirmScreen(ui, "Change it anyway?", _node ? "You may lose contact with that node." : "Others may not hear you any more.", send));
+        else send();
+    }
+
+    void edit(uint8_t index) {
+        if (_now.busy) { ui.toast("Still asking, please wait"); return; }
+        const Core::Field& f = *Core::field(_section, index);
+        Core::FieldValue value;
+        if (!Core::readField(index, value)) return;
+        if (f.kind == Core::FieldKind::Toggle) {
+            value.number = !value.number;
+            set(index, value);
+        } else if (f.kind == Core::FieldKind::Choice) {
+            std::vector<Option> options;
+            for (int i = 0; i < f.optionCount; ++i) options.push_back({f.options[i].label, f.options[i].value});
+            ui.open(pickScreen(ui, f.label, options, value.number, [this, index](int v) {
+                Core::FieldValue chosen = {};
+                chosen.number = v;
+                set(index, chosen);
+            }));
+        } else {
+            const bool number = f.kind == Core::FieldKind::Number;
+            const std::string old = number ? std::to_string(value.number) : value.text;
+            ui.open(editScreen(ui, f.label, old.c_str(), number ? 7 : f.kind == Core::FieldKind::Key ? 44 : f.max, [this, index, number](const char* text) {
+                Core::FieldValue typed = {};
+                if (number) {
+                    char* end;
+                    typed.number = strtol(text, &end, 10);
+                    if (end == text || *end) { ui.toast("Please type a number"); return; }
+                } else copyUtf8(typed.text, sizeof(typed.text), text);
+                set(index, typed);
+            }));
+        }
+    }
+
+    void build() override {
+        _items.clear();
+        _fields.clear();
+        Core::FieldValue value;
+        for (int i = 0; const Core::Field* f = Core::field(_section, i); ++i) {
+            if ((f->flags & Core::FieldOthers) && !_node) continue;
+            const bool known = _now.ready && Core::readField(i, value);
+            _items.push_back({f->label, known ? display(*f, value) : _now.busy ? "..." : "?", [this, i, known] { if (known) edit(i); }});
+        }
+    }
+
+public:
+    Details(Ui& ui, uint32_t node, uint8_t section) : ItemList(ui), _node(node), _section(section) { Core::openSection(node, section); }
+
+    void tick() override {
+        Core::SectionState s;
+        Core::readSection(s);
+        if (s.node != _node || s.section != _section || !memcmp(&s, &_now, sizeof(s))) return;
+        if (*s.error && strcmp(s.error, _now.error)) ui.toast(s.error, 4000);
+        else if (*s.done && strcmp(s.done, _now.done)) ui.toast(s.done, 1500);
+        _now = s;
+        ui.redraw();
+    }
+};
+
+class Sections : public ItemList {
+    uint32_t _node;
+    const char* name() const override { return "More settings"; }
+    void build() override {
+        _items.clear();
+        for (int i = 0; i < Core::sectionCount(); ++i) {
+            const auto& s = Core::section(i);
+            if (_node || !s.othersOnly) _items.push_back({s.label, "", [this, i] { ui.open(std::make_unique<Details>(ui, _node, i)); }});
+        }
+    }
+
+public:
+    Sections(Ui& ui, uint32_t node) : ItemList(ui), _node(node) {}
+};
+
+std::unique_ptr<Screen> sectionsScreen(Ui& ui, uint32_t node) { return std::make_unique<Sections>(ui, node); }
 
 // ---------------------------------------------------------------- settings files
 
@@ -269,20 +363,19 @@ class Files : public ItemList {
             ui.toast("This is not a Meshtastic settings file", 4000);
             return;
         }
-        const auto load = [&ui = ui, data](bool identity) {
-            if (Core::applyProfile(*data, identity)) ui.toast("Loading, then it restarts", 15000);
+        const auto load = [&ui = ui, data](Core::LoadPart part) {
+            if (Core::applyProfile(*data, part)) ui.toast("Loading, then it restarts", 15000);
             else ui.toast("Busy, please try again");
         };
         char detail[64];
         snprintf(detail, sizeof(detail), "%s, %u channel%s. Replaces your settings.", info.region ? Core::regionName(info.region) : "No region", info.channels, info.channels == 1 ? "" : "s");
         const std::string question = std::string("Load ") + (*info.longName ? info.longName : "this file") + "?";
         const std::string text = detail;
-        if (!info.hasIdentity) {
-            ui.open(confirmScreen(ui, question.c_str(), text.c_str(), [load] { load(false); }));
-            return;
-        }
-        ui.open(pickScreen(ui, "This file holds a private key", {{"Keep my own identity", 0}, {"Become that device", 1}}, 0, [&ui = ui, question, text, load](int identity) {
-            ui.open(confirmScreen(ui, question.c_str(), identity ? "Never use one identity on two devices." : text.c_str(), [load, identity] { load(identity); }));
+        std::vector<Option> parts = {{"Settings and channels", 0}, {"Channels only", (int)Core::LoadPart::Channels}};
+        if (info.hasIdentity) parts.push_back({"All, and its identity", (int)Core::LoadPart::Identity});
+        ui.open(pickScreen(ui, "Load what?", parts, 0, [&ui = ui, question, text, load](int part) {
+            const char* warning = part == (int)Core::LoadPart::Identity ? "Never use one identity on two devices." : part ? "Replaces all your channels." : text.c_str();
+            ui.open(confirmScreen(ui, question.c_str(), warning, [load, part] { load((Core::LoadPart)part); }));
         }));
     }
 
@@ -300,7 +393,7 @@ public:
     void draw() override {
         ItemList::draw();
         if (!_items.empty()) return;
-        if (ui.platform.card()) ui.empty("No settings files", "Put .cfg files from the app on the card");
+        if (ui.platform.card()) ui.empty("No settings files", "Put .cfg files on the SD card");
         else ui.empty("No SD card");
     }
 };
@@ -308,6 +401,8 @@ public:
 } // namespace
 
 std::unique_ptr<Screen> manageScreen(Ui& ui, uint32_t node, const char* name) { return std::make_unique<Manage>(ui, node, name); }
+
+std::unique_ptr<Screen> moreSettingsScreen(Ui& ui) { return sectionsScreen(ui, 0); }
 
 std::unique_ptr<Screen> saveSettingsScreen(Ui& ui) {
     return pickScreen(ui, "Save what?", {{"Settings and channels", 0}, {"Also my private key", 1}}, 0, [&ui](int identity) {

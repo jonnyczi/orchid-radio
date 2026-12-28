@@ -222,6 +222,22 @@ def messages(a, b, ida, idb):
         if line.startswith("UI region"):
             print("   ", line)
 
+    # A frequency slot that somebody chose
+    b.ensure()
+    b.send("lora 8 0 0 5")
+    check("region starts with its own slot", b.state("region=TW preset=LongFast slot=16", 25))
+    time.sleep(8)
+    b.ensure()
+    b.state("state", 20)
+    b.send("sopen 0 Radio")
+    b.ui("section Radio.* ready=1")
+    b.send("sset Radio Frequency slot=5")
+    check("a slot is chosen", b.state("slot=5", 20))
+    b.send("lora 8 4 0 5")
+    check("it stays with another preset", b.state("preset=MediumFast slot=5", 20))
+    b.send("lora 3 4 0 5")
+    check("another region starts with its own slot", b.state("region=EU_868 preset=MediumFast slot=1 ", 20))
+
 
 def verification(node, stage, wait=20):
     end = time.time() + wait
@@ -341,6 +357,43 @@ def administration(a, b, ida, idb):
     time.sleep(10)
     b.ensure()
     b.state("state", 20)
+
+    def change(node, section, setting, wait=60):
+        mark = len(node.lines)
+        node.send(f"sset {section} {setting}")
+        return node.ui("set done=\\[Saved\\]", mark, wait)
+
+    def shows(node, target, section, line, wait=60):
+        mark = len(node.lines)
+        node.send(f"sopen {target} {section}")
+        return node.ui(f"section {section}.* ready=1", mark, wait) and node.ui(f"field {line}", mark, 5)
+    check("detailed settings of another node are read", shows(a, idb[1:], "MQTT", "Server=mqtt.meshtastic.org"))
+    check("a detailed setting is changed remotely", change(a, "MQTT", "Server=mesh.example.org"))
+    time.sleep(12)
+    b.ensure()
+    b.state("state", 20)
+    check("the other node has it", shows(b, "0", "MQTT", "Server=mesh.example.org"))
+    check("own detailed settings are changed", shows(b, "0", "Position", "Send position every") and change(b, "Position", "Send position every=3600"))
+    mark = len(b.lines)
+    b.send("sset Position Send position every=1234")
+    check("a value that is not on the list is refused", b.ui("set done=\\[\\] error=\\[that value", mark, 10))
+    time.sleep(12)
+    b.ensure()
+    b.state("state", 20)
+    keys = "Administrator key"
+    second = base64.b64encode(bytes(range(32))).decode()
+    check("own administrators are shown", shows(b, "0", "Admin", keys + " 1=.{44}0"))
+    mark = len(b.lines)
+    b.send(f"sset Admin {keys} 1=?mistyped")
+    check("a mistyped administrator key is refused", b.ui("set done=\\[\\] error=\\[that value", mark, 10))
+    check("another administrator is added", change(b, "Admin", f"{keys} 3={second}"))
+    time.sleep(12)
+    b.ensure()
+    b.state("state", 20)
+    c = b.connect().localNode.localConfig.security
+    check("administrators have no gaps, and the identity stays", [len(k) for k in c.admin_key] == [32, 32] and c.admin_key[1] == bytes(range(32))
+          and len(c.private_key) == 32 and b.state(f"node={idb}"), c)
+    b.close()
     mark = len(b.lines)
     a.send("rreboot")
     check("restart works remotely", b.ui("ready", mark, 30)) # restarts inside the same process

@@ -265,6 +265,43 @@ uint32_t readRemoteChannels();
 // Sends the field named by `what` from `wanted`; `index` selects the channel.
 uint32_t changeRemote(const Remote& wanted, RemoteSet what, uint8_t index = 0);
 
+// ---- Detailed settings, the same for this node and for others ----
+// Menus are drawn from these lists; settings_table.cpp has one line per setting.
+enum class FieldKind : uint8_t { Toggle, Choice, Number, Text, Key };
+enum FieldFlags : uint8_t {
+    FieldRisky = 1,  // another node may become unreachable
+    FieldSecret = 2, // do not show the value
+    FieldOthers = 4, // not for this device
+};
+struct FieldOption { int32_t value; const char* label; };
+struct Field {
+    const char* label;
+    FieldKind kind;
+    uint8_t flags;
+    int32_t min, max; // for a Text, max is the longest length
+    const FieldOption* options;
+    uint8_t optionCount;
+};
+struct FieldValue {
+    int32_t number;
+    char text[84]; // a Key is base64, empty to remove it
+};
+struct Section { const char* label; bool othersOnly; };
+struct SectionState {
+    uint32_t node;
+    uint8_t section;
+    bool ready, busy;
+    char error[40];
+    char done[40];
+};
+uint8_t sectionCount();
+const Section& section(uint8_t index);
+const Field* field(uint8_t section, uint8_t index);     // null past the end
+uint32_t openSection(uint32_t node, uint8_t section);   // 0 = this node; another one must be open with openRemote()
+void readSection(SectionState& out);
+bool readField(uint8_t index, FieldValue& out);         // of the open section, once it is ready
+uint32_t changeField(uint8_t section, uint8_t index, const FieldValue& value);
+
 // ---- All settings and channels, as a file the Meshtastic app can read ----
 // The identity is the private key: only one device at a time may use it.
 struct ProfileInfo {
@@ -276,7 +313,8 @@ struct ProfileInfo {
 uint32_t requestProfile(bool withIdentity); // then ask takeProfile() until it answers
 bool takeProfile(std::string& out);         // true once; empty when it failed
 bool describeProfile(const std::string& data, ProfileInfo& out); // false when it is no such file
-uint32_t applyProfile(const std::string& data, bool withIdentity); // replaces everything, then restarts
+enum class LoadPart : uint8_t { Settings, Identity, Channels }; // Identity: everything, with the private key
+uint32_t applyProfile(const std::string& data, LoadPart part); // replaces what it names, then restarts
 
 // ---- Battery, reported by the UI because it owns the I2C bus ----
 void reportBattery(uint16_t millivolts, bool usb);

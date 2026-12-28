@@ -151,9 +151,10 @@ static const RowDef MESH_ROWS[] = {
     {RowKind::Value, "Neighbor interval"},  // 3
     {RowKind::Value, "Rebroadcast"},        // 4
     {RowKind::Toggle, "Mesh time sync"},    // 5
-    {RowKind::Action, "Broadcast NodeInfo now"} // 6
+    {RowKind::Action, "Broadcast NodeInfo now"}, // 6
+    {RowKind::Value, "More settings"}       // 7
 };
-static constexpr int MESH_N = 7;
+static constexpr int MESH_N = 8;
 
 static const RowDef DATETIME_ROWS[] = {
     {RowKind::Stepper, "Timezone"},  // 0
@@ -239,6 +240,7 @@ void ViewSettings::onEnter() {
 }
 
 void ViewSettings::onExit() {
+    _details.onExit();
     if (_savePending) {
         _savePending = false;
         MeshService::getInstance().saveConfig();
@@ -259,6 +261,7 @@ void ViewSettings::noteInteraction() {
 }
 
 void ViewSettings::update() {
+    _details.update();
     const auto& connectivity = ConnectivityService::getInstance();
     const int bluetoothState = MeshService::getInstance().bluetoothConnected() ? 1 : 0;
     if (_page == Page::Bluetooth && _bluetoothState != bluetoothState) {
@@ -317,6 +320,7 @@ void ViewSettings::update() {
 }
 
 bool ViewSettings::scrollPage(int8_t direction) {
+    if (!_details.closed()) return _details.scrollPage(direction);
     if (_modal == Modal::Select && pagedSelect()) {
         const int pages = (_selCount + 3) / 4;
         const int next = _selPage + (direction > 0 ? 1 : -1);
@@ -358,6 +362,7 @@ bool ViewSettings::scrollPage(int8_t direction) {
 // Nav bar: tapping SET while this view is on screen and a category is open goes back to the
 // category list (same behaviour as the CHAT tab returning to the conversation list).
 bool ViewSettings::resetToRoot() {
+    _details.onExit();
     if (_page == Page::Root) return false;
     gotoPage(Page::Root);
     return true;
@@ -373,6 +378,7 @@ bool ViewSettings::moveSystemPage(int direction) {
 }
 
 void ViewSettings::gotoPage(Page page, int systemPage) {
+    _details.onExit();
     _page = page;
     if (page == Page::Wifi) _wifiPage = 0;
     _modal = Modal::None;
@@ -426,6 +432,7 @@ void ViewSettings::redrawRow(int rowIndex) {
 
 // ---------------------------------------------------------------- draw
 void ViewSettings::draw(M5GFX& gfx) {
+    if (!_details.closed()) return _details.draw(gfx);
     drawPage(gfx, -1);
     if (_modal != Modal::None) drawModal(gfx);
 }
@@ -862,6 +869,7 @@ void ViewSettings::drawMesh(M5GFX& gfx, int onlyRow) {
         toggleRow(gfx, r[5], MESH_ROWS[5].label, ms.getMeshTimeSync());
     }
     if (onlyRow < 0 || onlyRow == 6) actionRow(gfx, r[6], MESH_ROWS[6].label);
+    if (onlyRow < 0 || onlyRow == 7) valueRow(gfx, r[7], MESH_ROWS[7].label, "View");
 }
 
 void ViewSettings::drawDateTime(M5GFX& gfx, int onlyRow) {
@@ -1171,10 +1179,11 @@ void ViewSettings::openSelect(SelectTarget target) {
             _selIndex = (int)ms.getRebroadcastMode() <= 2 ? (int)ms.getRebroadcastMode() : 0;
             break;
         case SelectTarget::Identity:
-            _selTitle = "PRIVATE KEY IN THIS FILE";
-            _selLabels[0] = "Keep my own identity";
-            _selLabels[1] = "Become that device";
-            _selCount = 2;
+            _selTitle = "LOAD WHAT?";
+            _selLabels[0] = "Settings and channels";
+            _selLabels[1] = "Channels only";
+            _selLabels[2] = "All, and its identity";
+            _selCount = _fileHasIdentity ? 3 : 2;
             break;
         default:
             return;
@@ -1235,7 +1244,7 @@ void ViewSettings::applySelect(int option) {
             ms.setRebroadcastMode((RebroadcastMode)_selIndex);
             break;
         case SelectTarget::Identity:
-            _fileIdentity = _selIndex == 1;
+            _filePart = _selIndex == 1 ? Core::LoadPart::Channels : _selIndex == 2 ? Core::LoadPart::Identity : Core::LoadPart::Settings;
             return; // nothing to save yet
         default:
             break;
@@ -1276,7 +1285,7 @@ void ViewSettings::openConfirm(ConfirmTarget target) {
             break;
         case ConfirmTarget::LoadFile:
             _confirmTitle = "LOAD SETTINGS";
-            _confirmMsg = _fileIdentity ? "Never use one identity on\ntwo devices. Go on?" : _fileQuestion.c_str();
+            _confirmMsg = _filePart == Core::LoadPart::Identity ? "Never use one identity on\ntwo devices. Go on?" : _filePart == Core::LoadPart::Channels ? "Replace all my channels?" : _fileQuestion.c_str();
             break;
         default:
             return;
@@ -1320,7 +1329,7 @@ void ViewSettings::applyConfirm() {
             break;
         case ConfirmTarget::LoadFile:
             _savePending = false; // it would bring back a setting changed a moment ago
-            _fileStatus = Core::applyProfile(_fileData, _fileIdentity) ? "Loading, then it restarts" : "Busy, please try again";
+            _fileStatus = Core::applyProfile(_fileData, _filePart) ? "Loading, then it restarts" : "Busy, please try again";
             _fileData.clear();
             break;
         default:
@@ -1341,6 +1350,7 @@ bool ViewSettings::stepArrow(uint8_t button) {
 
 // ---------------------------------------------------------------- touch
 bool ViewSettings::handleTouch(const TouchEvent& ev) {
+    if (!_details.closed()) return _details.handleTouch(ev);
     // Modals consume everything while they are up.
     if (_modal != Modal::None) return handleModalTouch(ev);
     // A horizontal drag in the middle of the page must not navigate away.
@@ -1756,6 +1766,11 @@ bool ViewSettings::handleMeshTouch(const TouchEvent& ev) {
         redrawRow(5);
         return true;
     }
+    if (inRow(ev, r[7])) {
+        _details.open(0);
+        UIEngine::getInstance().requestFullRefresh();
+        return true;
+    }
     if (inRow(ev, r[6])) {
         ms.broadcastNodeInfo();
         UIEngine::getInstance().requestStatusBarRedraw();
@@ -1887,7 +1902,6 @@ void ViewSettings::pollFile() {
 
 void ViewSettings::chooseFile(const std::string& path) {
     _fileData = SettingsFiles::read(path);
-    _fileIdentity = false;
     Core::ProfileInfo info;
     if (!Core::describeProfile(_fileData, info)) {
         _fileData.clear();
@@ -1899,8 +1913,8 @@ void ViewSettings::chooseFile(const std::string& path) {
     sanitizeDisplayText(info.longName, name, sizeof(name));
     snprintf(text, sizeof(text), "%.24s, %s, %u ch.\nReplace all my settings?", name, info.region ? Core::regionName(info.region) : "no region", info.channels);
     _fileQuestion = text;
-    if (info.hasIdentity) openSelect(SelectTarget::Identity);
-    else openConfirm(ConfirmTarget::LoadFile);
+    _fileHasIdentity = info.hasIdentity;
+    openSelect(SelectTarget::Identity);
 }
 
 void ViewSettings::drawFiles(M5GFX& gfx) {

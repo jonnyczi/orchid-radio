@@ -135,6 +135,50 @@ static void commands()
             op == "vnumber" ? Core::enterVerificationNumber(n) : Core::finishVerification(n);
         } else if (op == "remote") {
             printRemote();
+        } else if (op == "sopen" || op == "sset") { // sopen <node|0> <section name>; sset <section> <field>=<value>
+            uint32_t node = 0;
+            if (op == "sopen")
+                in >> std::hex >> node >> std::dec;
+            std::string name;
+            in >> name;
+            int s = 0;
+            while (s + 1 < Core::sectionCount() && std::string(Core::section(s).label).rfind(name, 0) != 0)
+                ++s;
+            if (op == "sopen") {
+                Core::openSection(node, s);
+                Core::SectionState state;
+                for (int i = 0; i < 2000; ++i) {
+                    delay(20);
+                    Core::readSection(state);
+                    if (state.section == s && (state.ready || *state.error) && !state.busy)
+                        break;
+                }
+                printf("UI section %s ready=%d error=[%s]\n", Core::section(s).label, state.ready, state.error);
+                for (int i = 0; const auto *f = Core::field(s, i); ++i) {
+                    Core::FieldValue v;
+                    if (Core::readField(i, v))
+                        printf("UI field %s=%s%d\n", f->label, v.text, (int)v.number);
+                }
+            } else {
+                std::getline(in >> std::ws, rest);
+                const size_t eq = rest.find('=');
+                Core::FieldValue v = {};
+                for (int i = 0; const auto *f = Core::field(s, i); ++i) {
+                    if (rest.substr(0, eq) != f->label)
+                        continue;
+                    if (f->kind == Core::FieldKind::Text || f->kind == Core::FieldKind::Key)
+                        strlcpy(v.text, rest.c_str() + eq + 1, sizeof(v.text));
+                    else
+                        v.number = atoi(rest.c_str() + eq + 1);
+                    Core::changeField(s, i, v);
+                }
+                Core::SectionState state = {};
+                for (int i = 0; i < 2000 && !*state.done && !*state.error; ++i) {
+                    delay(20);
+                    Core::readSection(state);
+                }
+                printf("UI set done=[%s] error=[%s]\n", state.done, state.error);
+            }
         } else if (op == "psave") { // psave <file> <with identity>
             int identity;
             in >> rest >> identity;
@@ -153,7 +197,7 @@ static void commands()
             const bool ok = Core::describeProfile(data, info);
             printf("UI profile ok=%d name=%s region=%u channels=%u identity=%d\n", ok, info.longName, info.region, info.channels, info.hasIdentity);
             if (ok)
-                Core::applyProfile(data, identity);
+                Core::applyProfile(data, (Core::LoadPart)identity);
         } else if (op == "ropen") {
             uint32_t node;
             in >> std::hex >> node;

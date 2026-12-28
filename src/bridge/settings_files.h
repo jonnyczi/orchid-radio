@@ -6,7 +6,7 @@
 
 namespace Orchid::SettingsFiles {
 
-// Our own folder first, then the top of the card, where people put files from their phone.
+// Our own folder first, then the top of the card and Download, where phones put files.
 std::vector<std::string> list(const std::string& card, size_t max = 40); // full paths
 std::string add(const std::string& card, const std::string& name, const std::string& data); // the path, empty on failure
 std::string read(const std::string& path);

@@ -158,19 +158,18 @@ def main():
         die(error)
 
     # Clear OTA selection even if a factory image is applied after an OTA.
-    image = pad_to(
-        pad_to(bootloader, PARTITION_OFFSET, "bootloader")
-        + pad_to(partitions, APP_OFFSET - PARTITION_OFFSET, "partition table")
-        + application,
-        OTA_DATA_OFFSET + OTA_DATA_SIZE, "factory image",
-    )
+    start = (pad_to(bootloader, PARTITION_OFFSET, "bootloader")
+             + pad_to(partitions, APP_OFFSET - PARTITION_OFFSET, "partition table")
+             + application)
+    image = pad_to(start, OTA_DATA_OFFSET + OTA_DATA_SIZE, "factory image")
 
     args.output.parent.mkdir(parents=True, exist_ok=True)
     args.output.write_bytes(image)
-    # Launcher installs the application on its own and keeps its own bootloader and partitions.
+    # Launcher takes only the application, but reads the table: without it a clean installation
+    # gets no partition for the settings, and nothing would be remembered.
     launcher = args.output.with_name("orchid-radio-papermono.launcher.bin")
-    launcher.write_bytes(application)
-    print(f"launcher bin {launcher}: {len(application)} B")
+    launcher.write_bytes(start)
+    print(f"launcher bin {launcher}: {len(start)} B")
     digest = hashlib.sha256(image).hexdigest()
     print(f"factory bin {args.output}: {len(image)} B, header mode=DIO, sha256={digest}")
     return 0

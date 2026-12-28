@@ -1,4 +1,5 @@
 #include "bridge/profile.h"
+#include "bridge/base64.h"
 #include "mesh/Channels.h"
 #include "mesh/NodeDB.h"
 #include "mesh/generated/meshtastic/apponly.pb.h"
@@ -13,35 +14,6 @@ namespace Profile {
 namespace {
 
 constexpr char LINK[] = "https://meshtastic.org/e/#";
-constexpr char DIGITS[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
-
-std::string toBase64(const std::string& in) {
-    std::string out;
-    uint32_t bits = 0;
-    int have = 0;
-    for (const uint8_t byte : in) {
-        bits = bits << 8 | byte;
-        for (have += 8; have >= 6; have -= 6) out += DIGITS[bits >> (have - 6) & 63];
-    }
-    if (have) out += DIGITS[bits << (6 - have) & 63];
-    return out;
-}
-
-std::string fromBase64(const char* in) {
-    std::string out;
-    uint32_t bits = 0;
-    int have = 0;
-    for (; *in; ++in) {
-        const char c = *in == '+' ? '-' : *in == '/' ? '_' : *in; // the other alphabet is common too
-        const char* digit = strchr(DIGITS, c);
-        if (!digit) break;
-        bits = bits << 6 | (digit - DIGITS);
-        if ((have += 6) < 8) continue;
-        have -= 8;
-        out += (char)(bits >> have);
-    }
-    return out;
-}
 
 bool encode(const pb_msgdesc_t* type, const void* message, std::string& out) {
     size_t size = 0;
@@ -121,19 +93,27 @@ std::string save(bool withIdentity) {
     set.lora_config = config.lora;
     std::string data, link;
     if (!encode(&meshtastic_ChannelSet_msg, &set, data)) return "";
-    link = LINK + toBase64(data);
+    link = LINK + toBase64((const uint8_t*)data.data(), data.size(), true);
     p.channel_url.funcs.encode = writeLink;
     p.channel_url.arg = &link;
     if (!encode(&meshtastic_DeviceProfile_msg, &p, data)) return "";
     return data;
 }
 
-bool load(const std::string& data, bool withIdentity) {
+bool load(const std::string& data, LoadPart part) {
     loading = parse(data);
     step = 0;
     if (!loading) return false;
     auto& security = loading->profile.config.security;
-    if (!withIdentity) { // without a key the official code keeps the one it has
+    if (part == LoadPart::Channels) {
+        const auto channels = loading->channels;
+        if (!channels.settings_count) {
+            loading.reset();
+            return false;
+        }
+        loading->profile = meshtastic_DeviceProfile_init_default;
+    }
+    if (part != LoadPart::Identity) { // without a key the official code keeps the one it has
         security.private_key.size = 0;
         security.public_key.size = 0;
     }

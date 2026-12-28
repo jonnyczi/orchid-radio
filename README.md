@@ -1,6 +1,7 @@
 # Orchid Radio
 
-**Meshtastic on pocket devices with a screen and a keyboard of their own. No phone needed, but the phone app works too.**
+**Everything without a phone.** Chat, set up, back up and manage other Meshtastic nodes on the device itself, with its own
+screen and keyboard. The phone app is optional.
 
 <p>
 <img src="docs/images/cardputer/01-chats.png" width="32%" alt="Conversations: channels and people look different, with unread counts">
@@ -29,11 +30,37 @@ to every other Meshtastic node and follows official updates.
 - Chats in channels and encrypted direct messages: delivery marks, replies, reactions, emoji and quick replies.
   Shows Traditional Chinese.
 - Node list with search, sorting, favorites, notes on signal and battery, traceroute and position requests.
-- Changes the settings of other nodes that accept this device as administrator, over the radio.
+- Changes its own settings on the screen, and those of other nodes that accept this device as administrator, over the
+  radio.
 - Works with the official Meshtastic app over Bluetooth, at the same time as the device's own screen.
-- Saves and loads all settings and channels as `.cfg` files on the SD card, the format the Meshtastic app uses.
+- Saves and loads settings and channels as `.cfg` files on the SD card, the format of the official Meshtastic app. A file
+  exported there loads here: everything, or the channels only.
 - Keeps receiving with the screen off, asleep between messages to save the battery.
 - PaperMono also: offline maps, alarms, clock, voice recorder and calculator.
+
+### On the device or in the app
+
+| | On the device | In the Meshtastic app |
+|---|---|---|
+| Channels, direct messages, replies, reactions | Yes | Yes |
+| Name, region, radio, position, telemetry, MQTT, administrator keys | Yes | Yes |
+| Settings of other nodes, over the radio | Yes | Yes |
+| Save and load settings files | Yes, on the SD card | Yes, on the phone |
+| Rarely used settings, or for hardware these devices lack | No | Yes |
+| Add a channel from a QR code or link | Not yet | Yes |
+| Search in messages | Not yet | Yes |
+| Map | PaperMono only | Yes |
+
+### Was my message received?
+
+| Mark | In a channel | To one person |
+|---|---|---|
+| `...` | Sending | Sending |
+| One tick | Sent, nobody was heard passing it on | A node passed it on, no answer from the recipient yet |
+| Two ticks | At least one node passed it on | The recipient's device received it |
+
+Choose a message on the Cardputer to read this in words. The PaperMono writes it above the message. Meshtastic does not
+report who received a channel message.
 
 ## Install
 
@@ -61,8 +88,9 @@ that the device shows.
 
 ## Good to know
 
-- **Settings files hold your channel keys.** With "Also my private key" they hold your identity as well. Never use one
-  identity on two devices.
+- **Settings files hold your channel keys.** With "Also my private key" they hold your identity as well. Files exported
+  by the app or the official tools can hold it too. Never use one identity on two devices.
+- To reach another node, region, preset and frequency slot must match: Settings, More settings, Radio.
 - To administer another node, its owner first adds your public key there: Security, Admin key.
 - Wi-Fi updates are switched off for now. Install new versions with Launcher or USB.
 

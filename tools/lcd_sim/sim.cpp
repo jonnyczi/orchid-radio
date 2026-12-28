@@ -107,7 +107,29 @@ bool describeProfile(const std::string& data, ProfileInfo& out) {
     strcpy(out.longName, "Test handheld"); out.region = 8; out.channels = 3; out.hasIdentity = data.size() > 7;
     return true;
 }
-uint32_t applyProfile(const std::string& data, bool identity) { printf("CORE profile applied %zu identity=%d\n", data.size(), identity); return ++state.appliedCommand; }
+uint32_t applyProfile(const std::string& data, LoadPart part) { printf("CORE profile applied %zu part=%d\n", data.size(), (int)part); return ++state.appliedCommand; }
+
+static const FieldOption HOPS[] = {{1, "1"}, {3, "3"}, {7, "7"}, {0, "automatic"}};
+static const Section SECTIONS[] = {{"Radio", false}, {"Administrators", false}, {"MQTT", false}, {"Network", true}};
+static const Field FIELDS[] = {
+    {"Use a preset", FieldKind::Toggle, FieldRisky, 0, 1, nullptr, 0}, {"Hop limit", FieldKind::Choice, 0, 0, 0, HOPS, 3},
+    {"Frequency slot", FieldKind::Number, 0, 0, 1000, HOPS + 3, 1}, {"Server", FieldKind::Text, 0, 0, 63, nullptr, 0},
+    {"Password", FieldKind::Text, FieldSecret, 0, 31, nullptr, 0}, {"Administrator key 1", FieldKind::Key, 0, 0, 0, nullptr, 0},
+    {"Weather every", FieldKind::Number, FieldOthers, 0, 9, nullptr, 0}};
+static FieldValue values[7] = {{1, ""}, {3, ""}, {0, ""}, {0, "mqtt.example.org"}, {0, "secret"}, {0, ""}, {0, ""}};
+static SectionState open = {};
+uint8_t sectionCount() { return 4; }
+const Section& section(uint8_t i) { return SECTIONS[i]; }
+const Field* field(uint8_t, uint8_t i) { return i < 7 ? &FIELDS[i] : nullptr; }
+uint32_t openSection(uint32_t node, uint8_t which) { open = {}; open.node = node; open.section = which; open.ready = true; return did("section opened"); }
+void readSection(SectionState& out) { out = open; }
+bool readField(uint8_t i, FieldValue& out) { out = values[i]; return open.ready; }
+uint32_t changeField(uint8_t s, uint8_t i, const FieldValue& v) {
+    printf("CORE field %s=%s%d\n", FIELDS[i].label, v.text, (int)v.number);
+    values[i] = v;
+    strcpy(open.done, "Saved");
+    return ++state.appliedCommand;
+}
 uint32_t setBluetooth(bool on) { settings.bluetooth = on; return did("bluetooth"); }
 uint32_t nodeAction(uint32_t, uint32_t node, NodeAction action) {
     printf("CORE node %08x action %d\n", node, (int)action);

@@ -544,7 +544,12 @@ void MeshService::handleDelivery(const Core::Event& event) {
             if (m.id != event.id || !m.isOutgoing || m.isAcked) continue;
             // For a direct message our own node also reports "a neighbour relayed it". That is not
             // delivery: only the recipient's answer is.
-            if (delivered && m.toNode != NODENUM_BROADCAST && event.from != m.toNode) continue;
+            if (delivered && m.toNode != NODENUM_BROADCAST && event.from != m.toNode) {
+                if (!m.isRelayed) UIEngine::getInstance().requestFullRefresh();
+                m.isSending = false;
+                m.isRelayed = true;
+                continue;
+            }
             // A channel message is confirmed by hearing someone relay it. With nobody to relay, it was
             // still sent, and nodes in range may well have it.
             if (event.noReply && m.toNode == NODENUM_BROADCAST) continue;

@@ -3,6 +3,7 @@
 
 #include "view_base.h"
 #include "settings_widgets.h"
+#include "view_details.h"
 #include <string>
 
 namespace Orchid {
@@ -35,7 +36,7 @@ public:
     void onExit() override;
     void draw(M5GFX& gfx) override;
     bool handleTouch(const TouchEvent& ev) override;
-    bool hasModal() const override { return _modal != Modal::None; }
+    bool hasModal() const override { return _modal != Modal::None || (!_details.closed() && _details.hasModal()); }
     void update() override;
     bool scrollPage(int8_t direction) override;
     // Nav bar: tapping SET while a category page is open returns to the category list.
@@ -169,11 +170,14 @@ private:
     bool handleFirmwareTouch(const TouchEvent& ev);
     bool handleFilesTouch(const TouchEvent& ev);
 
+    ViewDetails _details; // "More settings", on top while it is open
+
     // ---- settings files on the SD card ----
     std::vector<std::string> _files;
     int _filesPage = 0;
     std::string _fileStatus, _fileData, _fileQuestion;
-    bool _fileIdentity = false;
+    Core::LoadPart _filePart = Core::LoadPart::Settings;
+    bool _fileHasIdentity = false;
     bool _fileSaving = false;
     uint32_t _fileSince = 0;
     int filesShown() const;

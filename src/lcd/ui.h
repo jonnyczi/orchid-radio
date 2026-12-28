@@ -182,6 +182,7 @@ std::unique_ptr<Screen> settingsScreen(Ui& ui);
 std::unique_ptr<Screen> helpScreen(Ui& ui);
 std::unique_ptr<Screen> regionScreen(Ui& ui);
 std::unique_ptr<Screen> manageScreen(Ui& ui, uint32_t node, const char* name); // settings of another node
+std::unique_ptr<Screen> moreSettingsScreen(Ui& ui);
 std::unique_ptr<Screen> saveSettingsScreen(Ui& ui);
 std::unique_ptr<Screen> loadSettingsScreen(Ui& ui);
 

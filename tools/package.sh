@@ -12,7 +12,7 @@ case $env in
         full=("$build"/firmware-cardputer-*.factory.bin)
         [ -f "${full[0]}" ] || { echo "Build it first: tools/build.sh cardputer" >&2; exit 1; }
         cp "${full[0]}" "$out/$name-usb.bin"
-        cp "${full[0]%.factory.bin}.bin" "$out/$name-launcher.bin" ;;
+        cp "${full[0]}" "$out/$name-launcher.bin" ;; # with the partition table, see make_factory_bin.py
     papermono)
         name=orchid-radio-papermono-UNTESTED-$label
         work=$(mktemp -d)

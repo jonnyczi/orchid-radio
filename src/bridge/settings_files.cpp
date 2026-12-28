@@ -12,7 +12,7 @@ static std::string folder(const std::string& card) { return card + "/OrchidRadio
 
 std::vector<std::string> list(const std::string& card, size_t max) {
     std::vector<std::string> out;
-    for (const std::string& path : {folder(card), card}) {
+    for (const std::string& path : {folder(card), card, card + "/Download"}) {
         DIR* dir = opendir(path.c_str());
         if (!dir) continue;
         const size_t first = out.size();

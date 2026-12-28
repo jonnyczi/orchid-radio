@@ -1,6 +1,7 @@
 // Official-firmware side of the bridge. Everything here runs on the Arduino loop task unless noted.
 #include "bridge/core.h"
 #include "bridge/profile.h"
+#include "bridge/settings_table.h"
 
 #include "BluetoothStatus.h"
 #include "Channels.h"
@@ -64,7 +65,7 @@ struct Lock {
 enum class Op : uint8_t {
     Settings, Text, Traceroute, Position, Announce, AnnouncePosition, ResetNodes, NewIdentity, Bluetooth, PauseBluetooth, Clock, RadioAwake, Save,
     NodeAction, VerifyStart, VerifyNumber, VerifyFinish, RemoteOpen, RemoteChannels, RemoteChange,
-    ProfileSave, ProfileLoad
+    ProfileSave, ProfileLoad, SectionOpen, FieldChange
 };
 
 struct Command {
@@ -665,9 +666,10 @@ void applySettingsNow(const Settings &s, uint32_t changed)
         want.lora.tx_power = s.txPower;
         want.lora.hop_limit = s.hopLimit;
         want.lora.override_duty_cycle = s.overrideDutyCycle;
-        if (moved)
-            want.lora.channel_num = 0; // official default slot for the new region or preset
-        else if (s.slot != current)
+        if (moved) { // a slot that somebody chose stays with another preset, if it exists there; 0 = official default
+            if (want.lora.region != config.lora.region || !slotFrequency(s.region, s.preset, want.lora.channel_num))
+                want.lora.channel_num = 0;
+        } else if (s.slot != current)
             want.lora.channel_num = s.slot;
         setConfig(meshtastic_Config_lora_tag, want);
     }
@@ -909,12 +911,18 @@ class RemoteAdmin
     meshtastic_Config_LoRaConfig lora = {};
     meshtastic_Channel channel[MAX_CHANNELS] = {};
     Remote state = {}; // loop task's copy
+    int section = -1;  // of the detailed settings
 
     void publish()
     {
         state.busy = pendingId || !steps.empty();
         Lock lock(stateMutex);
         shared = state;
+        if (sectionState.node) {
+            sectionState.busy = state.busy;
+            copyText(sectionState.error, state.error);
+            copyText(sectionState.done, state.done);
+        }
     }
 
     void read(pb_size_t which, uint32_t value)
@@ -926,6 +934,8 @@ class RemoteAdmin
         step.done = nullptr;
         if (which == meshtastic_AdminMessage_get_config_request_tag)
             step.message.get_config_request = (meshtastic_AdminMessage_ConfigType)value;
+        else if (which == meshtastic_AdminMessage_get_module_config_request_tag)
+            step.message.get_module_config_request = (meshtastic_AdminMessage_ModuleConfigType)value;
         else if (which == meshtastic_AdminMessage_get_channel_request_tag)
             step.message.get_channel_request = value;
         else
@@ -963,6 +973,11 @@ class RemoteAdmin
         pendingId = 0;
         if (error) {
             copyText(state.error, error);
+            if (steps.front().done) { // what we hold is not what that node has: it must be read again
+                Lock lock(stateMutex);
+                if (sectionState.node)
+                    sectionState.ready = false;
+            }
             steps.clear();
         } else {
             if (steps.front().done)
@@ -980,7 +995,64 @@ class RemoteAdmin
     }
 
   public:
-    Remote shared = {}; // under stateMutex
+    Remote shared = {}; // under stateMutex, like the next two
+    SectionState sectionState = {};
+    Table::Data sectionData = {};
+
+    void openSection(uint32_t node, uint8_t which)
+    {
+        if (which >= sectionCount() || (node && node != state.node))
+            return;
+        section = which;
+        state.error[0] = state.done[0] = '\0';
+        {
+            Lock lock(stateMutex);
+            sectionState = {};
+            sectionState.node = node;
+            sectionState.section = which;
+            if (!node) {
+                Table::fromOwn(which, sectionData);
+                sectionState.ready = true;
+                return;
+            }
+        }
+        read(Table::isModule(which) ? meshtastic_AdminMessage_get_module_config_request_tag : meshtastic_AdminMessage_get_config_request_tag,
+             Table::requestType(which));
+        publish();
+    }
+
+    void changeField(uint8_t which, uint8_t index, const FieldValue &value)
+    {
+        const auto *entry = Table::entry(which, index);
+        static meshtastic_AdminMessage m;
+        {
+            Lock lock(stateMutex);
+            if (!entry || which != section || !sectionState.ready)
+                return;
+            sectionState.error[0] = sectionState.done[0] = '\0';
+            if (!Table::store(*entry, value, sectionData)) {
+                copyText(sectionState.error, "that value is not possible");
+                return;
+            }
+            Table::toChange(which, sectionData, m);
+            if (!sectionState.node)
+                copyText(sectionState.done, "Saved");
+        }
+        if (!sectionState.node) {
+            admin(m);
+            return;
+        }
+        // The short list shows some of the same settings.
+        if (m.which_payload_variant == meshtastic_AdminMessage_set_config_tag) {
+            if (m.set_config.which_payload_variant == meshtastic_Config_lora_tag)
+                lora = m.set_config.payload_variant.lora;
+            else if (m.set_config.which_payload_variant == meshtastic_Config_device_tag)
+                device = m.set_config.payload_variant.device;
+        }
+        change(m, "Saved");
+        refresh();
+        publish();
+    }
 
     void open(uint32_t node)
     {
@@ -988,6 +1060,11 @@ class RemoteAdmin
         pendingId = keyAt = 0;
         state = {};
         state.node = node;
+        section = -1;
+        {
+            Lock lock(stateMutex);
+            sectionState = {};
+        }
         if (node) {
             meshtastic_NodeInfoLite_public_key_t known;
             if (!nodeDB->copyPublicKey(node, known)) {
@@ -1052,7 +1129,8 @@ class RemoteAdmin
             } else if (what == RemoteSet::Preset) {
                 lora.modem_preset = (meshtastic_Config_LoRaConfig_ModemPreset)wanted.preset;
                 lora.use_preset = true;
-                lora.channel_num = 0;
+                if (!slotFrequency(lora.region, lora.modem_preset, lora.channel_num))
+                    lora.channel_num = 0;
             } else if (what == RemoteSet::HopLimit) {
                 lora.hop_limit = wanted.hopLimit;
             } else {
@@ -1116,7 +1194,14 @@ class RemoteAdmin
             key = m.session_passkey;
             keyAt = millis() | 1;
         }
+        if (section >= 0) {
+            Lock lock(stateMutex);
+            if (sectionState.node && Table::fromAnswer(section, m, sectionData))
+                sectionState.ready = true;
+        }
         switch (m.which_payload_variant) {
+        case meshtastic_AdminMessage_get_module_config_response_tag:
+            break;
         case meshtastic_AdminMessage_get_owner_response_tag:
             user = m.get_owner_response;
             state.have |= HaveOwner;
@@ -1218,7 +1303,7 @@ void execute(const Command &c)
         break;
     }
     case Op::ProfileLoad:
-        profileLoading = Profile::load(std::string(static_cast<const char *>(c.data), c.value), c.a);
+        profileLoading = Profile::load(std::string(static_cast<const char *>(c.data), c.value), (LoadPart)c.a);
         break;
     case Op::Announce:
         if (nodeInfoModule)
@@ -1280,6 +1365,12 @@ void execute(const Command &c)
         break;
     case Op::RemoteOpen:
         remote.open(c.to);
+        break;
+    case Op::SectionOpen:
+        remote.openSection(c.to, c.a);
+        break;
+    case Op::FieldChange:
+        remote.changeField(c.a, c.value, *static_cast<const FieldValue *>(c.data));
         break;
     case Op::RemoteChannels:
         remote.readChannels();
@@ -1658,6 +1749,45 @@ void readRemote(Remote &out)
     out = remote.shared;
 }
 uint32_t openRemote(uint32_t node) { return post({.op = Op::RemoteOpen, .to = node}); }
+uint32_t openSection(uint32_t node, uint8_t which)
+{
+    {
+        Lock lock(stateMutex); // so that nobody takes the previous section for this one
+        remote.sectionState.ready = false;
+    }
+    return post({.op = Op::SectionOpen, .to = node, .a = which});
+}
+
+void readSection(SectionState &out)
+{
+    Lock lock(stateMutex);
+    out = remote.sectionState;
+}
+
+bool readField(uint8_t index, FieldValue &out)
+{
+    Lock lock(stateMutex);
+    const auto &s = remote.sectionState;
+    const auto *entry = Table::entry(s.section, index);
+    if (!s.ready || !entry)
+        return false;
+    Table::show(*entry, remote.sectionData, out);
+    return true;
+}
+
+uint32_t changeField(uint8_t which, uint8_t index, const FieldValue &value)
+{
+    auto *copy = static_cast<FieldValue *>(malloc(sizeof(FieldValue)));
+    if (!copy)
+        return 0;
+    *copy = value;
+    {
+        Lock lock(stateMutex); // so that nobody takes the previous outcome for this one
+        remote.sectionState.error[0] = remote.sectionState.done[0] = '\0';
+    }
+    return post({.op = Op::FieldChange, .value = index, .a = which, .data = copy});
+}
+
 uint32_t readRemoteChannels() { return post({.op = Op::RemoteChannels}); }
 uint32_t changeRemote(const Remote &wanted, RemoteSet what, uint8_t index)
 {
@@ -1697,13 +1827,13 @@ bool takeProfile(std::string &out)
     return true;
 }
 
-uint32_t applyProfile(const std::string &data, bool withIdentity)
+uint32_t applyProfile(const std::string &data, LoadPart part)
 {
     void *copy = malloc(data.size());
     if (!copy)
         return 0;
     memcpy(copy, data.data(), data.size());
-    return post({.op = Op::ProfileLoad, .value = (uint32_t)data.size(), .a = withIdentity, .data = copy});
+    return post({.op = Op::ProfileLoad, .value = (uint32_t)data.size(), .a = (uint8_t)part, .data = copy});
 }
 
 uint32_t setBluetooth(bool enabled) { return post({.op = Op::Bluetooth, .value = enabled}); }

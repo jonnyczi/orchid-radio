@@ -568,7 +568,9 @@ void ViewChat::drawChatMessages(M5GFX& gfx) {
             if (sender[0] == '\0') snprintf(sender, sizeof(sender), "?");
             char headLeft[48];
             if (msg.isOutgoing) {
-                snprintf(headLeft, sizeof(headLeft), "YOU");
+                const char* state = msg.isFailed ? "not confirmed" : msg.isSending ? "sending" : msg.isAcked ? (s_mode == ChatMode::ChannelChat ? "passed on" : "received")
+                                  : msg.isRelayed ? "passed on" : "sent";
+                snprintf(headLeft, sizeof(headLeft), "YOU | %s", state);
             } else if (s_mode == ChatMode::ChannelChat) {
                 snprintf(headLeft, sizeof(headLeft), "%s | SNR: %.0fdB", sender, msg.snr);
             } else {

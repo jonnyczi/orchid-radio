@@ -381,6 +381,7 @@ class Settings : public ItemList {
                 ui.applySettings(Core::ChangedDevice);
             });
         }});
+        _items.push_back({"More settings", "", [&u] { u.open(moreSettingsScreen(u)); }});
         _items.push_back({"Save settings to card", "", [&u] { u.open(saveSettingsScreen(u)); }});
         _items.push_back({"Load settings from card", "", [&u] { u.open(loadSettingsScreen(u)); }});
         _items.push_back({"Announce myself now", "", [&u] {

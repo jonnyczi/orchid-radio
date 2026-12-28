@@ -10,7 +10,7 @@ namespace Orchid::Core::Profile {
 std::string save(bool withIdentity);
 
 // Loading hands the official code one change at a time: its queue is short.
-bool load(const std::string& data, bool withIdentity);
+bool load(const std::string& data, LoadPart part);
 // The next change to make, false when there is none left.
 bool next(meshtastic_AdminMessage& message);
 

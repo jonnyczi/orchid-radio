@@ -13,13 +13,13 @@ using Core::RemoteSet;
 
 namespace {
 
-enum MainRow { RowStatus, RowLong, RowShort, RowRole, RowRegion, RowPreset, RowHops, RowPower, RowChannels, RowRestart,
+enum MainRow { RowStatus, RowLong, RowShort, RowRole, RowRegion, RowPreset, RowHops, RowPower, RowChannels, RowMore, RowRestart,
                RowRefresh, RowFirmware, MAIN_ROWS };
 const RowDef MAIN[MAIN_ROWS] = {
     {RowKind::Info, "Status"},      {RowKind::Value, "Long name"},  {RowKind::Value, "Short name"},
     {RowKind::Value, "Role"},       {RowKind::Value, "Region"},     {RowKind::Value, "Modem preset"},
     {RowKind::Value, "Hop limit"},  {RowKind::Value, "TX power"},   {RowKind::Value, "Channels"},
-    {RowKind::Action, "Restart it"}, {RowKind::Action, "Read again"}, {RowKind::Info, "Firmware"},
+    {RowKind::Value, "More settings"}, {RowKind::Action, "Restart it"}, {RowKind::Action, "Read again"}, {RowKind::Info, "Firmware"},
 };
 constexpr int CHANNEL_ROWS = Core::MAX_CHANNELS + 1; // status first
 const RowDef CHANNELS[CHANNEL_ROWS] = {
@@ -56,6 +56,7 @@ void ViewRemote::open(uint32_t node) {
 void ViewRemote::onExit() {
     _node = 0;
     _dialog = Dialog::None;
+    _details.onExit();
     Core::openRemote(0); // forget its settings and session key
 }
 
@@ -68,13 +69,14 @@ void ViewRemote::back() {
 }
 
 void ViewRemote::update() {
+    _details.update();
     Core::Remote now;
     Core::readRemote(now);
     if (now.node != _node || !memcmp(&now, &_state, sizeof(now))) return; // not opened yet, or no news
     // Reading takes one radio round trip per section: repaint when it settles, not at every step.
     const bool settled = !now.busy || strcmp(now.error, _state.error);
     _state = now;
-    if (settled && _dialog == Dialog::None) refresh();
+    if (settled && _dialog == Dialog::None && _details.closed()) refresh();
 }
 
 void ViewRemote::send(RemoteSet change) {
@@ -163,7 +165,8 @@ void ViewRemote::drawMain(M5GFX& gfx) {
                 if (lora && _state.txPower) snprintf(text, sizeof(text), "%d dBm", _state.txPower);
                 else if (lora) snprintf(text, sizeof(text), "Maximum");
                 break;
-            case RowChannels: snprintf(text, sizeof(text), "View"); break;
+            case RowChannels:
+            case RowMore: snprintf(text, sizeof(text), "View"); break;
             case RowFirmware: if (_state.have & Core::HaveMetadata) sanitizeDisplayText(_state.firmware, text, sizeof(text)); break;
         }
         if (MAIN[i].kind == RowKind::Info) infoRow(gfx, rects[i], MAIN[i].label, text);
@@ -194,6 +197,7 @@ void ViewRemote::drawChannels(M5GFX& gfx) {
 }
 
 void ViewRemote::draw(M5GFX& gfx) {
+    if (!_details.closed()) return _details.draw(gfx);
     const MeshNode* node = MeshService::getInstance().findNode(_node);
     char name[12], title[40];
     sanitizeDisplayText(node ? node->shortName : "", name, sizeof(name));
@@ -346,6 +350,7 @@ void ViewRemote::renameChannel() {
 // ---------------------------------------------------------------- touch
 
 bool ViewRemote::scrollPage(int8_t direction) {
+    if (!_details.closed()) return _details.scrollPage(direction);
     if (_dialog == Dialog::Confirm) return true;
     int& page = _dialog == Dialog::Select ? _optionPage : _rowPage;
     const int pages = _dialog == Dialog::Select ? (_options + OPTIONS_SHOWN - 1) / OPTIONS_SHOWN
@@ -360,6 +365,7 @@ bool ViewRemote::scrollPage(int8_t direction) {
 }
 
 bool ViewRemote::handleTouch(const TouchEvent& ev) {
+    if (!_details.closed()) return _details.handleTouch(ev);
     if (ev.type == TouchEventType::SwipeUp || ev.type == TouchEventType::SwipeDown)
         return scrollPage(ev.type == TouchEventType::SwipeUp ? 1 : -1);
 
@@ -436,6 +442,11 @@ bool ViewRemote::handleTouch(const TouchEvent& ev) {
                 _state.busy = true;
                 Core::readRemoteChannels();
             }
+            refresh();
+            break;
+        case RowMore:
+            if (!_state.have) break;
+            _details.open(_node);
             refresh();
             break;
         case RowRestart:
