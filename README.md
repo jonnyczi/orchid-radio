@@ -18,6 +18,16 @@ The radio side is the official [Meshtastic firmware](https://github.com/meshtast
 is built: mesh, encryption, channels, settings and the Bluetooth link. Orchid Radio adds the screens on top, so it talks
 to every other Meshtastic node and follows official updates.
 
+<p align="center">
+  <a href="#how-this-was-made">
+    <picture>
+      <source media="(prefers-color-scheme: dark)" srcset="docs/images/ai-built-human-tested-dark.svg">
+      <img src="docs/images/ai-built-human-tested-light.svg" width="180" alt="AI-built, human-tested. Designed by an experienced developer, tested on real devices. Openly disclosed.">
+    </picture>
+  </a>
+  <br><sub>The PaperMono version has not been tried on a real device yet.</sub>
+</p>
+
 ## Devices
 
 | Device | State |
@@ -132,6 +142,19 @@ GitHub looks for new versions every week.
 
 **Another device** needs a folder in `variant/` and, if its screen is similar, little else. The Cardputer's
 `board.cpp` is the example.
+
+## How this was made
+
+I'm an experienced developer. I decide what Orchid Radio does and how it should work, and Claude Code writes all the code
+I add to the projects it is based on. Every change goes through these steps:
+
+- I approve the plan before any code is written. Smaller fixes I may go over afterwards, and have them changed if needed.
+- AI reviews the code. I don't review it line by line myself.
+- AI runs the automatic tests and, where it matters, uses the firmware on a device the way a user would.
+- I have tried nearly every feature myself on a real Cardputer ADV.
+
+**The PaperMono version is the exception:** it has only passed the automatic tests, because it has never run on a real
+device. If something is broken, that's on me: please [open an issue](https://github.com/jonnyczi/orchid-radio/issues).
 
 ## Credits and license
 
