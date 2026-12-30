@@ -321,6 +321,13 @@ class Cardputer : public Platform
             return true;
         }
 #endif
+#ifdef POWER_TRACE
+        if (tracePress) {
+            tracePress = false;
+            key = {KeyCode::Button, 0, false};
+            return true;
+        }
+#endif
         const bool tapped = Core::takeTap(), down = ::digitalRead(BUTTON_PIN) == LOW;
         if (tapped && !down && !buttonDown && ::millis() - buttonAt > 300) {
             buttonAt = ::millis();
@@ -343,6 +350,8 @@ class Cardputer : public Platform
         if (Core::powerOffRequested())
             powerOff();
         if (dark) {
+            if (buttonDown) // idle() does not notice that it is let go, and nextKey() has to, or it misses the next press
+                ms = std::min<uint32_t>(ms, 50);
 #ifdef LCD_TEST_PORT
             if (!testWakeAt)
                 ms = std::min<uint32_t>(ms, 100); // keep answering test commands

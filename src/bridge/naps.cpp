@@ -146,7 +146,7 @@ void allow(bool on)
         esp_pm_lock_acquire(awake);
 }
 
-void updatePhone(bool dark, uint32_t now)
+void updatePhone(bool on, bool dark, uint32_t now)
 {
     // At most (1 + 1) x 500 ms until a message gets through. The phone may refuse or choose something else.
     static const ble_gap_upd_params SLOW = {320, 400, 1, 600, 0, 0};
@@ -157,7 +157,7 @@ void updatePhone(bool dark, uint32_t now)
 
     ble_gap_conn_desc phone;
     uint16_t handle = BLE_HS_CONN_HANDLE_NONE;
-    for (uint16_t i = 0; i < 4 && handle == BLE_HS_CONN_HANDLE_NONE; ++i)
+    for (uint16_t i = 0; on && i < 4 && handle == BLE_HS_CONN_HANDLE_NONE; ++i)
         if (ble_gap_conn_find(i, &phone) == 0)
             handle = i;
     if (handle != known) {
@@ -202,7 +202,7 @@ bool available() { return false; }
 void wakeOn(int, int) {}
 uint8_t takePressed() { return 0; }
 void allow(bool) {}
-void updatePhone(bool, uint32_t) {}
+void updatePhone(bool, bool, uint32_t) {}
 uint16_t phoneEveryMs() { return 0; }
 uint32_t takeSlept(uint32_t &) { return 0; }
 } // namespace Orchid::Naps

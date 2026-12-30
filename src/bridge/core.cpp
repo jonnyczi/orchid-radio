@@ -1538,13 +1538,14 @@ class BridgeThread : public concurrency::OSThread
     {
 #ifdef ARCH_ESP32 // the Linux test build has neither Bluetooth nor sleep
         bluetoothPaused = (inPocket && !pocketPhone) || wifiActive;
+        const bool active = nimbleBluetooth && nimbleBluetooth->isActive();
+        bluetoothOn = active;
         if (rebootAtMsec || shutdownAtMsec)
             return;
-        const bool active = nimbleBluetooth && nimbleBluetooth->isActive();
         const bool wanted = config.bluetooth.enabled && !bluetoothPaused;
-        bluetoothOn = active;
         if (active && !wanted) {
             nimbleBluetooth->deinit();
+            bluetoothOn = false;
             pin = NO_PIN;
         } else if (!active && wanted && millis() > 5000) { // the official code starts it during boot
             setBluetoothEnable(true);
@@ -1553,12 +1554,13 @@ class BridgeThread : public concurrency::OSThread
     }
 
     /// Time to sleep now, or 0. Leaves the radio time to acknowledge and relay what it just received.
+    /// Short waits are for a dim hint that is lit: sleep would make it flicker.
     uint32_t sleepBudget()
     {
         const uint32_t until = idleUntil;
         const uint32_t now = millis();
         awakeFor = Awake::Other;
-        if (!until || (int32_t)(until - now) < 30 || rebootAtMsec || shutdownAtMsec)
+        if (!until || (int32_t)(until - now) < 150 || rebootAtMsec || shutdownAtMsec)
             return 0;
         if (pocketPhone && config.bluetooth.enabled) { // light sleep would drop the phone
             awakeFor = Awake::Phone;
@@ -1620,8 +1622,8 @@ class BridgeThread : public concurrency::OSThread
         Naps::allow(on);
         napping = on && Naps::available();
         concurrency::powerFSMIntervalMs = napping ? 1000 : 100;
-        if (Naps::available() && bluetoothOn)
-            Naps::updatePhone(inPocket && napsWanted, now);
+        if (Naps::available()) // asked afresh: it may have been switched off since the last look
+            Naps::updatePhone(nimbleBluetooth && nimbleBluetooth->isActive(), inPocket && napsWanted, now);
 #endif
     }
 
@@ -1653,6 +1655,8 @@ class BridgeThread : public concurrency::OSThread
         awakeSince = millis();
         // A radio wake: keep the CPU up for the receive window even if nothing decodes.
         if (cause == ESP_SLEEP_WAKEUP_GPIO) {
+            if (!digitalRead(KEY1))
+                tapped = true; // it may be up again before the UI looks
             if (!digitalRead(KEY1) || !digitalRead(KEY2) || (pmic && !digitalRead(PMIC_IRQ)))
                 ++keyWakes;
             else

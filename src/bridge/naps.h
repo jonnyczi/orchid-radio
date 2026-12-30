@@ -13,7 +13,8 @@ uint8_t takePressed();
 /// From the loop task, often. While `on`, the processor sleeps whenever no task has work.
 void allow(bool on);
 /// Asks a connected phone to check less often while dark, and as often as the official code wants otherwise.
-void updatePhone(bool dark, uint32_t now);
+/// `on`: Bluetooth is running at this moment. Asking it anything while it is off crashes.
+void updatePhone(bool on, bool dark, uint32_t now);
 /// The longest time until a connected phone gets a message through, 0 = none connected or not known.
 uint16_t phoneEveryMs();
 /// Milliseconds slept since the last call; `count` grows by the number of naps.

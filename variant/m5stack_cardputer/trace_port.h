@@ -2,7 +2,7 @@
 // Only in [env:cardputer-trace]: the normal firmware, plus OrchidRadio/trace.csv on the SD card with what the device
 // does, also while it is dark. Lines in over USB: "time <utc>" sets the clock, "now" shows the newest line,
 // "dump" sends the file, "mark <text>" notes the start of a test.
-// "why" shows what wakes it.
+// "why" shows what wakes it, "button" presses the top button.
 #include "SerialConsole.h"
 #include "concurrency/OSThread.h"
 #include <esp_timer.h>
@@ -24,6 +24,7 @@ struct Peek : Thread {
     static unsigned long every(Thread *thread) { return thread->*&Peek::interval; }
 };
 
+bool tracePress = false; // both on the UI task
 constexpr char TRACE_FILE[] = "/sd/OrchidRadio/trace.csv";
 constexpr char TRACE_COLUMNS[] = "utc,uptime_ms,millivolts,usb,dark,bt_on,bt_connected,gps,gps_rest,sats,naps,asleep_ms,screen_ms,"
                                  "phone_ms,computer_ms,packets_ms,gps_ms,other_ms,rx,tx,note";
@@ -103,6 +104,8 @@ void traceStep(Orchid::Lcd::Ui &ui)
             Orchid::Core::allowNaps(line == "naps on");
             note(line.c_str());
             save();
+        } else if (line == "button") {
+            tracePress = true;
         } else if (line == "why") {
             for (int i = 0; i < 8; ++i)
                 Serial.printf("\r\n@@planned %d: %u", i, (unsigned)Orchid::Naps::plannedNaps()[i]);
