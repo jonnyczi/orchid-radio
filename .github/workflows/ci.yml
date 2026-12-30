@@ -65,15 +65,10 @@ jobs:
       - uses: ./.github/actions/platformio
         with:
           env: ${{ matrix.env }}
+          # The build makes its own Espressif libraries (custom_sdkconfig). Put together from cached pieces they came out
+          # different, and an unchanged firmware skipped the step that makes the image for Launcher and USB.
+          cache: 'false'
       - run: tools/build.sh ${{ matrix.env }}
-      - name: Make the full image if the firmware came from the cache
-        run: |
-          # The step that adds the bootloader and partition table only runs when the firmware is built, not when it is unchanged.
-          cd meshtastic/.pio/build/${{ matrix.env }}
-          if ! compgen -G 'firmware-*.factory.bin' > /dev/null; then
-            rm -f firmware-*.bin
-            env -u PLATFORMIO_BUILD_CACHE_DIR "$GITHUB_WORKSPACE/tools/build.sh" ${{ matrix.env }}
-          fi
       - name: Name the files
         env:
           LABEL: ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || 'test-build' }}
