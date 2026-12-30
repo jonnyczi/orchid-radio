@@ -1,6 +1,7 @@
 // Official-firmware side of the bridge. Everything here runs on the Arduino loop task unless noted.
 #include "bridge/core.h"
 #include "bridge/gps_sleep.h"
+#include "bridge/naps.h"
 #include "bridge/profile.h"
 #include "bridge/settings_table.h"
 
@@ -96,14 +97,17 @@ std::atomic<bool> started{false};
 std::atomic<uint32_t> pin{NO_PIN};
 std::atomic<bool> pocket{false};
 std::atomic<bool> pocketPhone{false};
+std::atomic<bool> napping{false}; // the processor sleeps between two Bluetooth checks: nobody may wake it often
 std::atomic<bool> wifiActive{false};
 std::atomic<bool> powerOffWanted{false};
 std::atomic<uint32_t> keyWakes{0};
+std::atomic<bool> tapped{false};
 std::atomic<uint32_t> idleUntil{0}; // millis(), 0 = the UI is busy
 std::atomic<uint16_t> batteryMv{0};
 std::atomic<bool> usbPresent{false};
 std::atomic<uint32_t> asleepMs{0}, awakeMs[(int)Awake::Count] = {};
 std::atomic<uint32_t> powerPackets{0}, naps{0};
+std::atomic<bool> napsWanted{true};
 std::atomic<bool> gpsSearching{false}, gpsAsleep{false}, bluetoothOn{false};
 std::atomic<uint8_t> gpsRest{0};
 
@@ -1493,7 +1497,11 @@ class BridgeThread : public concurrency::OSThread
     void count(bool slept = false)
     {
         const uint32_t now = millis();
-        (slept ? asleepMs : awakeMs[(int)awakeFor]) += now - countedAt;
+        uint32_t past = now - countedAt, times = 0;
+        const uint32_t napped = std::min(Naps::takeSlept(times), past);
+        asleepMs += napped;
+        naps += times;
+        (slept ? asleepMs : awakeMs[(int)awakeFor]) += past - napped;
         countedAt = now;
     }
 
@@ -1588,6 +1596,25 @@ class BridgeThread : public concurrency::OSThread
         return std::min<uint32_t>(until - now, 30000);
     }
 
+    /// With a phone connected: short naps between two Bluetooth checks.
+    void updateNaps()
+    {
+#ifdef ARCH_ESP32
+        const uint32_t now = millis(), until = idleUntil;
+        const bool resting = until && (int32_t)(until - now) > 150; // shorter while a dim hint is lit: naps would make it flicker
+        bool on = inPocket && pocketPhone && napsWanted && config.bluetooth.enabled && resting && !rebootAtMsec &&
+                  !shutdownAtMsec && pin == NO_PIN && !wifiActive && !usbConsoleHostAttached();
+#if REST_GPS
+        on = on && !gpsSleep.busy(now); // what the GPS says is lost during a nap
+#endif
+        Naps::wakeOn(KEY1, KEY2);
+        Naps::allow(on);
+        napping = on && Naps::available();
+        if (Naps::available() && bluetoothOn)
+            Naps::updatePhone(inPocket && napsWanted, now);
+#endif
+    }
+
     void sleepNow(uint32_t ms)
     {
 #ifdef ARCH_ESP32
@@ -1668,8 +1695,10 @@ class BridgeThread : public concurrency::OSThread
         if (inPocket) {
             if (const uint32_t ms = sleepBudget())
                 sleepNow(ms);
-            return 10;
+            updateNaps();
+            return napping ? 250 : 10;
         }
+        updateNaps();
         awakeFor = Awake::Screen;
         return 50;
     }
@@ -1970,6 +1999,7 @@ void readPowerUse(PowerUse &out)
     out.gpsSearching = gpsSearching;
     out.gpsAsleep = gpsAsleep;
     out.bluetoothOn = bluetoothOn;
+    out.phoneEveryMs = bluetoothOn ? Naps::phoneEveryMs() : 0;
 }
 
 void resetPowerUse()
@@ -1986,6 +2016,8 @@ void setPocket(bool on, bool keepPhone)
     pocket = on;
 }
 
+void allowNaps(bool on) { napsWanted = on; }
+
 const char *coreVersion() { return optstr(APP_VERSION_SHORT); }
 
 void idle(uint32_t ms)
@@ -1995,13 +2027,18 @@ void idle(uint32_t ms)
     const uint32_t wakes = keyWakes;
     const bool pmicIdle = digitalRead(PMIC_IRQ); // a line that is stuck low must not end every wait
     while ((int32_t)(until - millis()) > 0) {
-        vTaskDelay(pdMS_TO_TICKS(10));
-        if (uxQueueMessagesWaiting(events) || pin != NO_PIN || keyWakes != wakes || powerOffWanted || !digitalRead(KEY1) ||
+        vTaskDelay(pdMS_TO_TICKS(napping ? 200 : 10));
+        const uint8_t pressed = Naps::takePressed();
+        if (pressed & 1)
+            tapped = true;
+        if (pressed || uxQueueMessagesWaiting(events) || pin != NO_PIN || keyWakes != wakes || powerOffWanted || !digitalRead(KEY1) ||
             !digitalRead(KEY2) || (pmicIdle && !digitalRead(PMIC_IRQ)))
             break;
     }
     idleUntil = 0;
 }
+
+bool takeTap() { return tapped.exchange(false); }
 
 bool powerOffRequested() { return powerOffWanted; }
 

@@ -348,6 +348,7 @@ struct PowerUse {
     uint16_t millivolts;
     GpsRest gps;
     bool gpsSearching, gpsAsleep, bluetoothOn; // now
+    uint16_t phoneEveryMs; // how often a connected phone and we listen for each other, 0 = unknown
 };
 void readPowerUse(PowerUse& out);
 void resetPowerUse();
@@ -356,10 +357,12 @@ void resetPowerUse();
 bool powerOffRequested();    // from the app or low battery: the UI owns the power chip and does it
 bool flush(uint32_t waitMs); // saves everything and waits for it
 
-// keepPhone leaves Bluetooth running, which rules out light sleep.
+// keepPhone leaves Bluetooth running: the processor can then only nap between two Bluetooth checks.
 void setPocket(bool on, bool keepPhone = false);
+void allowNaps(bool on); // default: yes
 // The UI has nothing to do for this long: allow light sleep. Returns early on a key, event or pin.
 void idle(uint32_t ms);
+bool takeTap(); // the side button was pressed during idle(), perhaps too briefly to still be down
 
 // Loop-task entry point, called once from lateInitVariant().
 void begin();

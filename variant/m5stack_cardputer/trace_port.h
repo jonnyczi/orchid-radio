@@ -54,6 +54,15 @@ void traceStep(Orchid::Lcd::Ui &ui)
             pending.clear();
         }
     };
+    static uint16_t every = 0;
+    Orchid::Core::PowerUse use;
+    Orchid::Core::readPowerUse(use);
+    if (use.phoneEveryMs != every) {
+        every = use.phoneEveryMs;
+        char text[32];
+        snprintf(text, sizeof(text), "phone every %u ms", every);
+        note(text);
+    }
     const uint32_t is = ui.dark() | ui.status().bluetoothConnected << 1 | ui.onComputer() << 2;
     if (is != was || millis() - lineAt >= 10000) {
         note(is != was ? "change" : "");
@@ -74,6 +83,10 @@ void traceStep(Orchid::Lcd::Ui &ui)
             perhapsSetRTC(RTCQualityNTP, &tv, true);
         } else if (line.rfind("mark ", 0) == 0) {
             note(line.c_str() + 5);
+            save();
+        } else if (line == "naps on" || line == "naps off") {
+            Orchid::Core::allowNaps(line == "naps on");
+            note(line.c_str());
             save();
         } else if (line == "dump") {
             save();

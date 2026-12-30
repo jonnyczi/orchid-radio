@@ -321,7 +321,12 @@ class Cardputer : public Platform
             return true;
         }
 #endif
-        const bool down = ::digitalRead(BUTTON_PIN) == LOW;
+        const bool tapped = Core::takeTap(), down = ::digitalRead(BUTTON_PIN) == LOW;
+        if (tapped && !down && !buttonDown && ::millis() - buttonAt > 300) {
+            buttonAt = ::millis();
+            key = {KeyCode::Button, 0, false};
+            return true;
+        }
         if (down != buttonDown && ::millis() - buttonAt > 40) {
             buttonDown = down;
             buttonAt = ::millis();
