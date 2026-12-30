@@ -2,13 +2,28 @@
 // Only in [env:cardputer-trace]: the normal firmware, plus OrchidRadio/trace.csv on the SD card with what the device
 // does, also while it is dark. Lines in over USB: "time <utc>" sets the clock, "now" shows the newest line,
 // "dump" sends the file, "mark <text>" notes the start of a test.
+// "why" shows what wakes it.
 #include "SerialConsole.h"
+#include "concurrency/OSThread.h"
+#include <esp_timer.h>
+#include <string.h>
 #include "gps/RTC.h"
 #include <string>
 #include <sys/time.h>
 
+namespace Orchid::Naps
+{
+const uint32_t *plannedNaps();
+const uint32_t *endedNaps();
+} // namespace Orchid::Naps
+
 namespace
 {
+struct Peek : Thread {
+    using Thread::interval;
+    static unsigned long every(Thread *thread) { return thread->*&Peek::interval; }
+};
+
 constexpr char TRACE_FILE[] = "/sd/OrchidRadio/trace.csv";
 constexpr char TRACE_COLUMNS[] = "utc,uptime_ms,millivolts,usb,dark,bt_on,bt_connected,gps,gps_rest,sats,naps,asleep_ms,screen_ms,"
                                  "phone_ms,computer_ms,packets_ms,gps_ms,other_ms,rx,tx,note";
@@ -88,6 +103,29 @@ void traceStep(Orchid::Lcd::Ui &ui)
             Orchid::Core::allowNaps(line == "naps on");
             note(line.c_str());
             save();
+        } else if (line == "why") {
+            for (int i = 0; i < 8; ++i)
+                Serial.printf("\r\n@@planned %d: %u", i, (unsigned)Orchid::Naps::plannedNaps()[i]);
+            for (int i = 0; i < 16; ++i)
+                Serial.printf("\r\n@@ended %d: %u", i, (unsigned)Orchid::Naps::endedNaps()[i]);
+            for (int i = 0; i < concurrency::mainController.size(); ++i) {
+                Thread *thread = concurrency::mainController.get(i);
+                if (thread && thread->enabled)
+                    Serial.printf("\r\n@@thread %s: %d ms", thread->ThreadName.c_str(), (int)Peek::every(thread));
+                delay(3);
+            }
+            char *text = nullptr;
+            size_t size = 0;
+            if (FILE *memory = open_memstream(&text, &size)) {
+                esp_timer_dump(memory);
+                fclose(memory);
+                for (char *row = strtok(text, "\n"); row; row = strtok(nullptr, "\n")) {
+                    Serial.printf("\r\n@@timer %s", row);
+                    delay(3);
+                }
+                free(text);
+            }
+            Serial.print("\r\n@@END\r\n");
         } else if (line == "dump") {
             save();
             concurrency::LockGuard guard(spiLock);

@@ -1,0 +1,37 @@
+--- a/src/mesh/udp/UdpMulticastHandler.h
++++ b/src/mesh/udp/UdpMulticastHandler.h
+@@ -98,7 +98,8 @@
+     {
+         static uint8_t datagram[meshtastic_MeshPacket_size];
+         rxQueue.drain(datagram, [this](const uint8_t *data, size_t len) { handleDatagram(data, len); });
+-        return UDP_RX_POLL_MS; // anything left over waits for the next poll
++        // anything left over waits for the next poll; without a network there is nothing to wait for
++        return isRunning ? UDP_RX_POLL_MS : 1000;
+     }
+ 
+     // On the main loop: decode and hand to the router.
+--- a/src/PowerFSMThread.h
++++ b/src/PowerFSMThread.h
+@@ -6,9 +6,13 @@
+ #include "configuration.h"
+ #include "main.h"
+ #include "mesh/Throttle.h"
++#include <atomic>
+ 
+ namespace concurrency
+ {
++/// How often the state machine runs. A UI that naps between two Bluetooth checks may ask for less.
++inline std::atomic<int32_t> powerFSMIntervalMs{100};
++
+ /// Wrapper to convert our powerFSM stuff into a 'thread'
+ class PowerFSMThread : public OSThread
+ {
+@@ -36,7 +40,7 @@
+             powerFSM.trigger(EVENT_SHUTDOWN);
+         }
+ 
+-        return 100;
++        return powerFSMIntervalMs;
+ #else
+         return INT32_MAX;
+ #endif

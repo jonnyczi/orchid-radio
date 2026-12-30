@@ -12,6 +12,7 @@
 #include "MeshService.h"
 #include "NodeDB.h"
 #include "PowerFSM.h"
+#include "PowerFSMThread.h"
 #include "RadioLibInterface.h"
 #include "Router.h"
 #include "airtime.h"
@@ -1610,6 +1611,7 @@ class BridgeThread : public concurrency::OSThread
         Naps::wakeOn(KEY1, KEY2);
         Naps::allow(on);
         napping = on && Naps::available();
+        concurrency::powerFSMIntervalMs = napping ? 1000 : 100;
         if (Naps::available() && bluetoothOn)
             Naps::updatePhone(inPocket && napsWanted, now);
 #endif

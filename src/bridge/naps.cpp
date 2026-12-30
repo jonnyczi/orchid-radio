@@ -30,8 +30,15 @@ std::atomic<uint16_t> phoneEvery{0};
 
 // The radio's interrupt reacts to an edge, which a sleeping chip does not see: only a level wakes it. Left on a level it
 // would fire without end, so it is switched for each nap. Both run with interrupts off: registers only.
-esp_err_t IRAM_ATTR enter(int64_t, void *)
+#ifdef POWER_TRACE
+uint32_t planned[8], ended[16]; // naps by planned length (<5, 10, 15, 20, 25, 50, 100 ms, more) and by what ended them
+#endif
+
+esp_err_t IRAM_ATTR enter(int64_t us, void *)
 {
+#ifdef POWER_TRACE
+    ++planned[us < 5000 ? 0 : us < 10000 ? 1 : us < 15000 ? 2 : us < 20000 ? 3 : us < 25000 ? 4 : us < 50000 ? 5 : us < 100000 ? 6 : 7];
+#endif
     auto &pin = GPIO.pin[RADIO_IRQ];
     radioInterrupt = pin.int_ena;
     pin.int_ena = 0;
@@ -79,6 +86,9 @@ esp_err_t IRAM_ATTR leave(int64_t us, void *)
     if (us > 0) {
         sleptUs += (uint32_t)us;
         ++naps;
+#ifdef POWER_TRACE
+        ++ended[esp_sleep_get_wakeup_cause() & 15];
+#endif
     }
     return ESP_OK;
 }
@@ -106,6 +116,11 @@ void begin()
 }
 
 } // namespace
+
+#ifdef POWER_TRACE
+const uint32_t *plannedNaps() { return planned; }
+const uint32_t *endedNaps() { return ended; }
+#endif
 
 bool available() { return ready; }
 
