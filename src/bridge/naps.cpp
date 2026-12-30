@@ -16,7 +16,8 @@ constexpr int RADIO_IRQ = LORA_DIO1;
 static_assert(RADIO_IRQ < 32);
 constexpr int RISING_EDGE = 1, LOW_LEVEL = 4, HIGH_LEVEL = 5;
 
-esp_pm_lock_handle_t awake = nullptr;
+esp_pm_lock_handle_t awake = nullptr, lit = nullptr;
+std::atomic<TaskHandle_t> waiting{nullptr};
 bool ready = false, allowed = false;
 std::atomic<uint32_t> sleptUs{0}, naps{0};
 uint32_t radioInterrupt = 0;
@@ -81,7 +82,7 @@ esp_err_t IRAM_ATTR leave(int64_t us, void *)
         GPIO.status_w1tc = 1u << key.pin;
         wire.int_ena = key.interrupt;
         if (!(GPIO.in >> key.pin & 1))
-            pressed |= 1 << i;
+            GPIO.status_w1ts = 1u << key.pin; // for onKey(), which misses an edge while asleep
     }
     if (us > 0) {
         sleptUs += (uint32_t)us;
@@ -93,13 +94,24 @@ esp_err_t IRAM_ATTR leave(int64_t us, void *)
     return ESP_OK;
 }
 
+void IRAM_ATTR onKey(void *key)
+{
+    pressed |= 1 << (int)(intptr_t)key;
+    if (TaskHandle_t task = waiting) {
+        BaseType_t woken = pdFALSE;
+        vTaskNotifyGiveFromISR(task, &woken);
+        portYIELD_FROM_ISR(woken);
+    }
+}
+
 void begin()
 {
     static bool tried = false;
     if (tried)
         return;
     tried = true;
-    if (esp_pm_lock_create(ESP_PM_NO_LIGHT_SLEEP, 0, "screen", &awake) != ESP_OK || esp_pm_lock_acquire(awake) != ESP_OK)
+    if (esp_pm_lock_create(ESP_PM_NO_LIGHT_SLEEP, 0, "screen", &awake) != ESP_OK || esp_pm_lock_acquire(awake) != ESP_OK ||
+        esp_pm_lock_create(ESP_PM_NO_LIGHT_SLEEP, 0, "lit", &lit) != ESP_OK)
         return;
     esp_pm_sleep_cbs_register_config_t callbacks = {};
     callbacks.enter_cb = enter;
@@ -140,10 +152,43 @@ void allow(bool on)
     if (!ready || on == allowed)
         return;
     allowed = on;
+    if (!on)
+        esp_pm_lock_acquire(awake);
+    // Only for naps: the longer sleep without a phone arms the same pins its own way.
+    for (int i = 0; i < 2; ++i) {
+        if (keys[i].pin < 0)
+            continue;
+        if (on)
+            attachInterruptArg(keys[i].pin, onKey, (void *)(intptr_t)i, FALLING);
+        else
+            detachInterrupt(keys[i].pin);
+    }
     if (on)
         esp_pm_lock_release(awake);
+}
+
+void hold(bool on)
+{
+    static bool held = false;
+    if (!ready || on == held)
+        return;
+    held = on;
+    if (on)
+        esp_pm_lock_acquire(lit);
     else
-        esp_pm_lock_acquire(awake);
+        esp_pm_lock_release(lit);
+}
+
+void wait(uint32_t ms)
+{
+    waiting = xTaskGetCurrentTaskHandle();
+    ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(ms));
+}
+
+void notify()
+{
+    if (TaskHandle_t task = waiting)
+        xTaskNotifyGive(task);
 }
 
 void updatePhone(bool on, bool dark, uint32_t now)
@@ -202,6 +247,9 @@ bool available() { return false; }
 void wakeOn(int, int) {}
 uint8_t takePressed() { return 0; }
 void allow(bool) {}
+void hold(bool) {}
+void wait(uint32_t) {}
+void notify() {}
 void updatePhone(bool, bool, uint32_t) {}
 uint16_t phoneEveryMs() { return 0; }
 uint32_t takeSlept(uint32_t &) { return 0; }

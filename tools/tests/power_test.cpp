@@ -1,5 +1,6 @@
 // The GPS chip's rest and the battery log, with a pretend clock. Built and run by test_power.py.
 #include "bridge/gps_sleep.h"
+#include "bridge/naps.h"
 #include "lcd/battery_log.h"
 #include <cstdio>
 #include <fstream>
@@ -123,6 +124,30 @@ static void moreGps(uint32_t start) {
     }
 }
 
+struct Packet {
+    uint32_t to;
+    struct {
+        int portnum;
+        bool want_response;
+        struct { size_t size; uint8_t bytes[8]; } payload;
+    } decoded;
+};
+
+/// Only the user counts, not what the app sends while it is merely connected.
+static void appActions() {
+    constexpr uint32_t ALL = 0xffffffff, NODE = 0x1234;
+    using Naps::isUserAction;
+    CHECK(isUserAction(Packet{ALL, {1, false, {2, {'h', 'i'}}}}));
+    CHECK(isUserAction(Packet{NODE, {70, true, {}}}));
+    CHECK(isUserAction(Packet{NODE, {67, true, {}}})); // asks for telemetry
+    CHECK(isUserAction(Packet{NODE, {6, true, {2, {0x08, 0x01}}}})); // a setting
+    CHECK(!isUserAction(Packet{NODE, {6, false, {6, {0xdd, 0x02, 1, 2, 3, 4}}}})); // the clock
+    CHECK(!isUserAction(Packet{ALL, {3, false, {4, {1, 2, 3, 4}}}})); // the phone's position
+    CHECK(!isUserAction(Packet{ALL, {4, true, {}}}));
+    CHECK(!isUserAction(Packet{NODE, {5, false, {}}})); // a receipt
+    CHECK(!isUserAction(Packet{NODE, {71, true, {}}}));
+}
+
 static int lines(const std::string& path) {
     std::ifstream in(path);
     int n = 0;
@@ -133,6 +158,7 @@ static int lines(const std::string& path) {
 int main(int, char** argv) {
     gps(1000);
     gps(0u - 1000000u); // across the wrap of the clock
+    appActions();
     moreGps(1000);
     moreGps(0u - 100000u);
 

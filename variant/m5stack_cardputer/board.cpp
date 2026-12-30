@@ -201,6 +201,8 @@ class Speaker
     static void off()
     {
         write(0x32, 0x00); // silence, then power the output stage down
+        write(0x0E, 0xFF); // the microphone side too: another firmware may have left it on
+        write(0x14, 0x00);
         write(0x12, 0x02);
         write(0x0D, 0xFC);
         write(0x00, 0x00);
@@ -260,6 +262,25 @@ class Speaker
     }
 };
 
+/// The motion sensor (BMI270) is not used. It rests after power-on, but keeps running when another firmware had started it.
+void restMotionSensor()
+{
+    constexpr uint8_t SENSOR = 0x69, CONF = 0x7C, CTRL = 0x7D;
+    Wire.beginTransmission(SENSOR);
+    Wire.write(CONF);
+    if (Wire.endTransmission(false) || Wire.requestFrom(SENSOR, (uint8_t)2) != 2)
+        return;
+    const uint8_t conf = Wire.read(), ctrl = Wire.read();
+    LOG_INFO("Motion sensor was %s (%02x %02x)", ctrl ? "running" : "resting", conf, ctrl);
+    for (const auto &step : {std::pair<uint8_t, uint8_t>{CTRL, 0}, {CONF, 1}}) { // everything off, then its power saving
+        Wire.beginTransmission(SENSOR);
+        Wire.write(step.first);
+        Wire.write(step.second);
+        Wire.endTransmission();
+        delay(1);
+    }
+}
+
 struct CardLock : ChatStore::FileLock {
     void lock() override { spiLock->lock(); }
     void unlock() override { spiLock->unlock(); }
@@ -308,6 +329,7 @@ class Cardputer : public Platform
         keyboard.start();
         ::pinMode(BUTTON_PIN, INPUT_PULLUP);
         Speaker::off();
+        restMotionSensor();
     }
 
     uint32_t millis() override { return ::millis(); }

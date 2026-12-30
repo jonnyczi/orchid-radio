@@ -42,7 +42,8 @@
 
 // From patches/: ours to define or set, because no official hook covers them.
 extern bool bluetoothPaused;                                      // main-esp32.cpp
-extern void (*phoneTextObserver)(const meshtastic_MeshPacket &p); // MeshService.cpp
+extern void (*phonePacketObserver)(const meshtastic_MeshPacket &p); // MeshService.cpp
+extern long (*loopDelayHook)(long);                               // main.cpp
 extern void (*clientNotificationObserver)(const meshtastic_ClientNotification &n); // MeshService.cpp
 #if defined(ARCH_ESP32) && !MESHTASTIC_EXCLUDE_GPS
 #define REST_GPS 1
@@ -103,6 +104,10 @@ std::atomic<bool> napping{false}; // the processor sleeps between two Bluetooth 
 std::atomic<bool> wifiActive{false};
 std::atomic<bool> powerOffWanted{false};
 std::atomic<uint32_t> keyWakes{0};
+#ifdef POWER_TRACE
+std::atomic<uint32_t> tracedAppPacket{0}; // port, whether it counts as a user action, counter
+#endif
+std::atomic<uint32_t> appUsedAt{0}; // millis() of the last thing the user did in the app
 std::atomic<bool> tapped{false};
 std::atomic<uint32_t> idleUntil{0}; // millis(), 0 = the UI is busy
 std::atomic<uint16_t> batteryMv{0};
@@ -198,8 +203,10 @@ void fillPeer(Event &e)
 bool pushEvent(const Event &event)
 {
     auto *copy = new (std::nothrow) Event(event);
-    if (copy && xQueueSend(events, &copy, 0) == pdTRUE)
+    if (copy && xQueueSend(events, &copy, 0) == pdTRUE) {
+        Naps::notify();
         return true;
+    }
     delete copy;
     LOG_WARN("UI event queue full, event dropped");
     return false;
@@ -1434,6 +1441,7 @@ class PairingObserver
     {
         const bool pairing = bluetoothStatus->getConnectionState() == meshtastic::BluetoothStatus::ConnectionState::PAIRING;
         pin = pairing ? (uint32_t)atoi(bluetoothStatus->getPasskey().c_str()) : NO_PIN;
+        Naps::notify();
         return 0;
     }
 
@@ -1494,6 +1502,32 @@ void runGpsSleep(bool inPocket)
         napping = asleep;
         gpsNap.magic = asleep ? GPS_NAP : 0;
     }
+}
+#endif
+
+#ifdef ARCH_ESP32
+/// Many official threads run once a second, each at its own moment, and each wakes the processor. While napping they wait
+/// for each other. Whatever is due at once, or while the radio or the GPS is busy, stays on time.
+long loopDelay(long ms)
+{
+    constexpr long TOGETHER = 1000;
+    constexpr uint32_t QUIET = 3000;
+    if (!napping || ms < 20 || ms >= TOGETHER)
+        return ms;
+    const uint32_t now = millis();
+    if ((lastRx && now - lastRx < QUIET) || (lastTx && now - lastTx < QUIET) || (lastOwnSend && now - lastOwnSend < 20000))
+        return ms;
+    auto *radio = RadioLibInterface::instance;
+    if (radio && (radio->isSending() || radio->isActivelyReceiving()))
+        return ms;
+    const auto queue = router->getQueueStatus();
+    if (queue.free < queue.maxlen)
+        return ms;
+#if REST_GPS
+    if (gpsSleep.searching())
+        return ms;
+#endif
+    return TOGETHER;
 }
 #endif
 
@@ -1623,7 +1657,11 @@ class BridgeThread : public concurrency::OSThread
         napping = on && Naps::available();
         concurrency::powerFSMIntervalMs = napping ? 1000 : 100;
         if (Naps::available()) // asked afresh: it may have been switched off since the last look
-            Naps::updatePhone(nimbleBluetooth && nimbleBluetooth->isActive(), inPocket && napsWanted, now);
+        {
+            if (appUsedAt && now - appUsedAt > 30000)
+                appUsedAt = 0;
+            Naps::updatePhone(nimbleBluetooth && nimbleBluetooth->isActive(), inPocket && napsWanted && !appUsedAt, now);
+        }
 #endif
     }
 
@@ -1710,7 +1748,7 @@ class BridgeThread : public concurrency::OSThread
             if (const uint32_t ms = sleepBudget())
                 sleepNow(ms);
             updateNaps();
-            return napping ? 250 : 10;
+            return napping ? 1000 : 10;
         }
         updateNaps();
         awakeFor = Awake::Screen;
@@ -2027,9 +2065,15 @@ void resetPowerUse()
 void setPocket(bool on, bool keepPhone)
 {
     pocketPhone = keepPhone;
-    pocket = on;
+    if (pocket.exchange(on) && !on) { // the screen is on: do not finish the long wait between naps first
+        napping = false;
+        concurrency::mainDelay.interrupt();
+    }
 }
 
+#ifdef POWER_TRACE
+uint32_t lastAppPacket() { return tracedAppPacket; }
+#endif
 void allowNaps(bool on) { napsWanted = on; }
 void restGpsInPocket(bool on) { gpsRestWanted = on; }
 
@@ -2039,10 +2083,14 @@ void idle(uint32_t ms)
 {
     const uint32_t until = millis() + ms;
     idleUntil = until ? until : 1;
+    Naps::hold(ms <= 150); // a dim hint is lit
     const uint32_t wakes = keyWakes;
     const bool pmicIdle = digitalRead(PMIC_IRQ); // a line that is stuck low must not end every wait
     while ((int32_t)(until - millis()) > 0) {
-        vTaskDelay(pdMS_TO_TICKS(napping ? 200 : 10));
+        if (napping)
+            Naps::wait(std::min<uint32_t>(until - millis(), 5000));
+        else
+            vTaskDelay(pdMS_TO_TICKS(10));
         const uint8_t pressed = Naps::takePressed();
         if (pressed & 1)
             tapped = true;
@@ -2051,6 +2099,7 @@ void idle(uint32_t ms)
             break;
     }
     idleUntil = 0;
+    Naps::hold(true);
 }
 
 bool takeTap() { return tapped.exchange(false); }
@@ -2081,7 +2130,18 @@ void begin()
     pairing.begin();
     new Listener();
     // Direct messages typed in the app go straight to the router: this is the only place to see them.
-    phoneTextObserver = [](const meshtastic_MeshPacket &p) {
+    phonePacketObserver = [](const meshtastic_MeshPacket &p) {
+#ifdef POWER_TRACE
+        tracedAppPacket = (uint32_t)p.decoded.portnum << 16 | (Naps::isUserAction(p) ? 0x8000 : 0) | ((tracedAppPacket + 1) & 0x7fff);
+#endif
+        if (Naps::isUserAction(p)) {
+            const uint32_t now = millis();
+            appUsedAt = now ? now : 1;
+            if (Naps::available() && pocket)
+                Naps::updatePhone(true, false, now); // the next steps in the app should not wait
+        }
+        if (p.decoded.portnum != meshtastic_PortNum_TEXT_MESSAGE_APP || !p.decoded.payload.size || isBroadcast(p.to) || !p.to)
+            return;
         Event e = {};
         e.type = EventType::Text;
         e.id = p.id;
@@ -2098,9 +2158,13 @@ void begin()
 #if REST_GPS
     beginGpsSleep();
 #endif
+#ifdef ARCH_ESP32
+    loopDelayHook = loopDelay;
+#endif
     // Runs on the loop task, after the official code has saved its state.
     variantPowerOff = [] {
         powerOffWanted = true;
+        Naps::notify();
         delay(20000); // the UI cuts the power long before this
     };
     static BridgeThread thread;

@@ -1,0 +1,21 @@
+--- a/src/main.cpp
++++ b/src/main.cpp
+@@ -1459,6 +1459,9 @@
+ #endif
+ 
+ #ifndef PIO_UNIT_TESTING
++/// Set by firmware that wants the threads to run together while it naps: gets the time until the next one, returns how long to wait
++long (*loopDelayHook)(long) = nullptr;
++
+ void loop()
+ {
+     runASAP = false;
+@@ -1642,6 +1645,8 @@
+     waypointStoreAutosaveTick();
+ #endif
+     long delayMsec = mainController.runOrDelay();
++    if (loopDelayHook)
++        delayMsec = loopDelayHook(delayMsec);
+ 
+     // We want to sleep as long as possible here - because it saves power
+     if (!runASAP && loopCanSleep()) {

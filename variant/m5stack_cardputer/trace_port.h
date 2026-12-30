@@ -16,6 +16,10 @@ namespace Orchid::Naps
 const uint32_t *plannedNaps();
 const uint32_t *endedNaps();
 } // namespace Orchid::Naps
+namespace Orchid::Core
+{
+uint32_t lastAppPacket();
+} // namespace Orchid::Core
 
 namespace
 {
@@ -77,6 +81,13 @@ void traceStep(Orchid::Lcd::Ui &ui)
         every = use.phoneEveryMs;
         char text[32];
         snprintf(text, sizeof(text), "phone every %u ms", every);
+        note(text);
+    }
+    static uint32_t appPacket = 0;
+    if (const uint32_t p = Orchid::Core::lastAppPacket(); p != appPacket) {
+        appPacket = p;
+        char text[40];
+        snprintf(text, sizeof(text), "app sent port %u%s", (unsigned)(p >> 16), p & 0x8000 ? " (user)" : "");
         note(text);
     }
     const uint32_t is = ui.dark() | ui.status().bluetoothConnected << 1 | ui.onComputer() << 2;
