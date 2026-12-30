@@ -1,5 +1,6 @@
 // Official-firmware side of the bridge. Everything here runs on the Arduino loop task unless noted.
 #include "bridge/core.h"
+#include "bridge/gps_sleep.h"
 #include "bridge/profile.h"
 #include "bridge/settings_table.h"
 
@@ -41,6 +42,16 @@
 extern bool bluetoothPaused;                                      // main-esp32.cpp
 extern void (*phoneTextObserver)(const meshtastic_MeshPacket &p); // MeshService.cpp
 extern void (*clientNotificationObserver)(const meshtastic_ClientNotification &n); // MeshService.cpp
+#if defined(ARCH_ESP32) && !MESHTASTIC_EXCLUDE_GPS
+#define REST_GPS 1
+#include <esp_attr.h>
+#include <esp_rtc_time.h>
+extern void (*gpsPowerObserver)(bool searching, uint32_t sleepMs); // GPS.cpp, like the next one
+extern uint32_t (*gpsStartDelay)();
+#ifndef GPS_SERIAL_PORT
+#define GPS_SERIAL_PORT Serial1
+#endif
+#endif
 
 namespace Orchid::Core {
 #ifdef LCD_TEST_PORT
@@ -91,6 +102,9 @@ std::atomic<uint32_t> keyWakes{0};
 std::atomic<uint32_t> idleUntil{0}; // millis(), 0 = the UI is busy
 std::atomic<uint16_t> batteryMv{0};
 std::atomic<bool> usbPresent{false};
+std::atomic<uint32_t> asleepMs{0}, awakeMs[(int)Awake::Count] = {};
+std::atomic<uint32_t> powerPackets{0};
+std::atomic<uint8_t> gpsRest{0};
 
 std::string profileOut; // under stateMutex, like the next one
 bool profileReady = false;
@@ -248,6 +262,7 @@ class Listener : public MeshModule
         const uint32_t from = getFrom(&mp);
         if (!isFromUs(&mp)) {
             lastRx = millis();
+            ++powerPackets;
             if (mp.rx_rssi && lastRssi.size() < 2 * MAX_UI_NODES)
                 lastRssi[from] = mp.rx_rssi;
         }
@@ -1419,8 +1434,66 @@ class PairingObserver
     void begin() { observer.observe(&bluetoothStatus->onNewStatus); }
 };
 
+#if REST_GPS
+GpsSleep gpsSleep;
+
+// Survives a restart, but not a loss of power, which wakes the chip too.
+RTC_NOINIT_ATTR struct {
+    uint32_t magic;
+    uint64_t wakesAt; // esp_rtc_get_time_us()
+} gpsNap;
+constexpr uint32_t GPS_NAP = 0x47505331;
+
+void beginGpsSleep()
+{
+    gpsSleep.send = [](const std::string &line) {
+        GPS_SERIAL_PORT.write((const uint8_t *)line.data(), line.size());
+        GPS_SERIAL_PORT.flush();
+    };
+    gpsPowerObserver = [](bool searching, uint32_t ms) { gpsSleep.power(searching, ms, millis()); };
+    gpsStartDelay = []() -> uint32_t {
+        if (gpsNap.magic != GPS_NAP)
+            return 0;
+        const uint64_t now = esp_rtc_get_time_us();
+        if (now < gpsNap.wakesAt && gpsNap.wakesAt - now < (GpsSleep::CHUNK_MS + 10000) * 1000ULL)
+            return (gpsNap.wakesAt - now) / 1000 + 500;
+        gpsNap.magic = 0;
+        return 0;
+    };
+}
+
+void runGpsSleep()
+{
+    const uint32_t now = millis();
+    static int waiting = 0; // the official code empties the buffer, but not at once
+    const int before = waiting;
+    waiting = GPS_SERIAL_PORT.available();
+    gpsSleep.run(waiting > before, now);
+    gpsRest = (uint8_t)gpsSleep.state();
+    static bool napping = false;
+    const bool asleep = gpsSleep.asleep(now);
+    if (asleep)
+        gpsNap.wakesAt = esp_rtc_get_time_us() + gpsSleep.remaining(now) * 1000ULL;
+    if (asleep != napping) {
+        napping = asleep;
+        gpsNap.magic = asleep ? GPS_NAP : 0;
+    }
+}
+#endif
+
 class BridgeThread : public concurrency::OSThread
 {
+    uint32_t countedAt = 0;
+    Awake awakeFor = Awake::Screen;
+
+    /// Books the time since the last call.
+    void count(bool slept = false)
+    {
+        const uint32_t now = millis();
+        (slept ? asleepMs : awakeMs[(int)awakeFor]) += now - countedAt;
+        countedAt = now;
+    }
+
     uint32_t settingsAt = 0, statusAt = 0, nodesAt = 0, stayOnAt = 0, awakeSince = 0;
     bool inPocket = false;
 
@@ -1463,20 +1536,27 @@ class BridgeThread : public concurrency::OSThread
     {
         const uint32_t until = idleUntil;
         const uint32_t now = millis();
+        awakeFor = Awake::Other;
         if (!until || (int32_t)(until - now) < 30 || rebootAtMsec || shutdownAtMsec)
             return 0;
-        if (pocketPhone && config.bluetooth.enabled) // light sleep would drop the phone
+        if (pocketPhone && config.bluetooth.enabled) { // light sleep would drop the phone
+            awakeFor = Awake::Phone;
             return 0;
+        }
         if (uxQueueMessagesWaiting(events) || uxQueueMessagesWaiting(commands) || pin != NO_PIN)
             return 0;
 #ifdef LCD_TEST_PORT
-        if (usbConsoleHostAttached() && !sleepWithUsb)
-            return 0;
+        if (usbConsoleHostAttached() && !sleepWithUsb) {
 #elif defined(ARCH_ESP32)
-        if (usbConsoleHostAttached()) // sleeping would drop the USB connection
-            return 0;
+        if (usbConsoleHostAttached()) { // sleeping would drop the USB connection
+#else
+        if (false) {
 #endif
+            awakeFor = Awake::Computer;
+            return 0;
+        }
         if (radioAwake) {
+            awakeFor = Awake::Packets;
             constexpr uint32_t RELAY_WINDOW_MS = 1500;
             constexpr uint32_t RETRY_WINDOW_MS = 20000; // our own message may need retransmissions
             if (lastOwnSend && now - lastOwnSend < RETRY_WINDOW_MS)
@@ -1492,6 +1572,13 @@ class BridgeThread : public concurrency::OSThread
             if (queue.free < queue.maxlen)
                 return 0;
         }
+        awakeFor = Awake::Other;
+#if REST_GPS
+        if (gpsSleep.busy(now)) {
+            awakeFor = Awake::Gps;
+            return 0;
+        }
+#endif
         if (now - awakeSince < 100) // let the other official threads run between two sleeps
             return 0;
         return std::min<uint32_t>(until - now, 30000);
@@ -1511,7 +1598,9 @@ class BridgeThread : public concurrency::OSThread
 #ifdef LCD_TEST_PORT
         const uint32_t before = millis();
 #endif
+        count();
         const auto cause = doLightSleep(ms);
+        count(true);
 #ifdef LCD_TEST_PORT
         ++sleeps;
         sleptMs += millis() - before;
@@ -1536,6 +1625,10 @@ class BridgeThread : public concurrency::OSThread
   protected:
     int32_t runOnce() override
     {
+        count();
+#if REST_GPS
+        runGpsSleep();
+#endif
         bool changed = false;
         Command c;
         while (xQueueReceive(commands, &c, 0) == pdTRUE) {
@@ -1572,6 +1665,7 @@ class BridgeThread : public concurrency::OSThread
                 sleepNow(ms);
             return 10;
         }
+        awakeFor = Awake::Screen;
         return 50;
     }
 };
@@ -1859,6 +1953,24 @@ void reportBattery(uint16_t millivolts, bool usb)
     usbPresent = usb;
 }
 
+void readPowerUse(PowerUse &out)
+{
+    out.asleep = asleepMs / 1000;
+    for (int i = 0; i < (int)Awake::Count; ++i)
+        out.awake[i] = awakeMs[i] / 1000;
+    out.packets = powerPackets;
+    out.millivolts = batteryMv;
+    out.gps = (GpsRest)gpsRest.load();
+}
+
+void resetPowerUse()
+{
+    asleepMs = 0;
+    for (auto &ms : awakeMs)
+        ms = 0;
+    powerPackets = 0;
+}
+
 void setPocket(bool on, bool keepPhone)
 {
     pocketPhone = keepPhone;
@@ -1922,6 +2034,9 @@ void begin()
         pushEvent(e);
     };
     clientNotificationObserver = onClientNotification;
+#if REST_GPS
+    beginGpsSleep();
+#endif
     // Runs on the loop task, after the official code has saved its state.
     variantPowerOff = [] {
         powerOffWanted = true;

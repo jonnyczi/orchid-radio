@@ -39,6 +39,7 @@ static std::vector<Node> matching() {
         out.push_back(n);
     }
     std::stable_sort(out.begin(), out.end(), [](const Node& a, const Node& b) {
+        if ((a.num == SELF) != (b.num == SELF)) return a.num == SELF;
         if (query.favoritesFirst && a.favorite != b.favorite) return a.favorite;
         if (query.sort == NodeSort::Name) return strcasecmp(a.longName, b.longName) < 0;
         return a.lastHeardEpoch > b.lastHeardEpoch;
@@ -143,6 +144,9 @@ uint32_t nodeAction(uint32_t, uint32_t node, NodeAction action) {
     ++state.nodeGeneration;
     return ++state.appliedCommand;
 }
+static PowerUse power = {900, {300, 41000, 0, 2100, 700, 400}, 812, 3700, GpsRest::Works};
+void readPowerUse(PowerUse& out) { out = power; }
+void resetPowerUse() { power = {0, {}, 0, 3700, GpsRest::Works}; }
 void setPocket(bool on, bool phone) {
     static int last = -1;
     const int now = on * 2 + phone;

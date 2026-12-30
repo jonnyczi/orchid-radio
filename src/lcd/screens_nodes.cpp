@@ -60,7 +60,7 @@ class Nodes : public Screen {
     void ask() {
         Core::NodeQuery q;
         q.sort = (Core::NodeSort)(ui.prefs.nodeSort % 4);
-        q.selfFirst = false;
+        q.selfFirst = !_pick; // nobody writes to themselves
         q.favoritesFirst = true;
         q.first = _cursor.top;
         copyUtf8(q.find, sizeof(q.find), _find.get().c_str());
@@ -110,15 +110,18 @@ public:
             if (sel) ui.selectRow(y);
             char buffer[40], tag[8], age[12] = "", hops[12] = "";
             ui.badge(4, y + 1, shortName(n, tag), n.num);
-            if (n.lastHeardEpoch && ui.now() > n.lastHeardEpoch) Ui::ageText(ui.now() - n.lastHeardEpoch, age, sizeof(age));
+            const bool self = n.num == ui.status().nodeNum;
+            if (self) snprintf(age, sizeof(age), "%u%%", ui.battery());
+            else if (n.lastHeardEpoch && ui.now() > n.lastHeardEpoch) Ui::ageText(ui.now() - n.lastHeardEpoch, age, sizeof(age));
             ui.smallRight(WIDTH - 4, y + 3, age, sel ? Bg : Dim);
-            if (n.hopsKnown) {
+            if (self) snprintf(hops, sizeof(hops), "you");
+            else if (n.hopsKnown) {
                 if (n.hopsAway) snprintf(hops, sizeof(hops), "%u hop%s", n.hopsAway, n.hopsAway > 1 ? "s" : "");
                 else snprintf(hops, sizeof(hops), "direct");
             }
             ui.smallRight(WIDTH - 32, y + 3, hops, sel ? Bg : Blue);
             int right = WIDTH - 74;
-            if (n.hopsKnown && !n.hopsAway) ui.bars(right - 11, y + 3, signalLevel(n), sel ? Bubble : Green, sel ? Dim : Line);
+            if (!self && n.hopsKnown && !n.hopsAway) ui.bars(right - 11, y + 3, signalLevel(n), sel ? Bubble : Green, sel ? Dim : Line);
             right -= 15;
             int x = 42;
             if (n.favorite) x = ui.text(x, y, "⭐", Accent);
@@ -171,7 +174,7 @@ public:
             } else ui.open(nodeScreen(ui, n->num));
             return true;
         }
-        if (isLetter(key, 'f') && !_pick) {
+        if (isLetter(key, 'f') && !_pick && n->num != ui.status().nodeNum) {
             Core::nodeAction(ui.platform.newId(), n->num, n->favorite ? Core::NodeAction::Unfavorite : Core::NodeAction::Favorite);
             return true;
         }
@@ -305,6 +308,75 @@ public:
     }
 };
 
+/// This device: its battery, and what used it.
+class Own : public Screen {
+    uint32_t _drawnAt = 0;
+
+    static void duration(uint32_t seconds, char* out, size_t size) {
+        if (seconds < 3600) snprintf(out, size, "%u min", (unsigned)(seconds / 60));
+        else snprintf(out, size, "%u h %02u min", (unsigned)(seconds / 3600), (unsigned)(seconds / 60 % 60));
+    }
+
+public:
+    using Screen::Screen;
+    void tick() override {
+        if (ui.platform.millis() - _drawnAt > 1000) ui.redraw();
+    }
+
+    void draw() override {
+        _drawnAt = ui.platform.millis();
+        ui.title("This device");
+        Core::PowerUse use;
+        Core::readPowerUse(use);
+        char line[64], time[24];
+        int y = TOP + 3;
+        ui.badge(4, y + 1, ui.settings.shortName, ui.status().nodeNum);
+        ui.text(42, y, ui.settings.longName, Ink, 190);
+        y += 19;
+        const auto row = [&](const char* label, const char* value, uint8_t color = Ink) {
+            ui.small(6, y, label, Dim);
+            ui.smallRight(WIDTH - 6, y, value, color);
+            y += 14;
+        };
+        snprintf(line, sizeof(line), "%u%%, %.2f V%s", ui.battery(), use.millivolts / 1000.0f, ui.onComputer() ? ", computer" : "");
+        row("Battery", line, ui.battery() > 15 ? Ink : Red);
+        duration(ui.power.seconds(_drawnAt), time, sizeof(time));
+        snprintf(line, sizeof(line), "%s, from %u%%", time, ui.power.startPercent());
+        row("Measured", line);
+        const float hours = ui.power.fullHours(_drawnAt, ui.battery());
+        if (hours) snprintf(line, sizeof(line), "about %.0f h", hours);
+        row("A full battery", hours ? line : "too early to say");
+
+        uint32_t total = use.asleep;
+        for (const uint32_t s : use.awake) total += s;
+        const auto share = [&](uint32_t s) { return total ? (unsigned)((s * 100ull + total / 2) / total) : 0u; };
+        snprintf(line, sizeof(line), "%u%%", share(use.asleep));
+        row("Asleep", line, Green);
+        // Awake for: the largest first, as many as fit.
+        static const char* const NAMES[] = {"screen", "phone", "computer", "packets", "GPS", "other"};
+        int order[(int)Core::Awake::Count];
+        for (int i = 0; i < (int)Core::Awake::Count; ++i) order[i] = i;
+        std::sort(std::begin(order), std::end(order), [&](int a, int b) { return use.awake[a] > use.awake[b]; });
+        std::string awake;
+        for (const int i : order) {
+            if (!share(use.awake[i])) continue;
+            snprintf(line, sizeof(line), "%s%s %u%%", awake.empty() ? "" : ", ", NAMES[i], share(use.awake[i]));
+            if (ui.smallWidth((awake + line).c_str()) > WIDTH - 60) break;
+            awake += line;
+        }
+        row("Awake", awake.empty() ? "-" : awake.c_str());
+        static const char* const GPS[] = {"not tried yet", "yes", "no, it ignores the command"};
+        row("GPS rests", GPS[(int)use.gps]);
+        ui.hints({{"R", "MEASURE AGAIN"}, {"ESC", "BACK"}});
+    }
+
+    bool key(const Key& key) override {
+        if (!isLetter(key, 'r')) return false;
+        ui.power.restart(ui.platform.millis());
+        return true;
+    }
+};
+
 class Compass : public Screen {
     std::vector<Core::Node> _rows;
     uint32_t _query = 0, _generation = 0;
@@ -400,7 +472,11 @@ public:
 } // namespace
 
 std::unique_ptr<Screen> nodesScreen(Ui& ui, bool pick) { return std::make_unique<Nodes>(ui, pick); }
-std::unique_ptr<Screen> nodeScreen(Ui& ui, uint32_t node) { return std::make_unique<NodePage>(ui, node); }
+std::unique_ptr<Screen> nodeScreen(Ui& ui, uint32_t node) {
+    if (node == ui.status().nodeNum) return ownScreen(ui);
+    return std::make_unique<NodePage>(ui, node);
+}
+std::unique_ptr<Screen> ownScreen(Ui& ui) { return std::make_unique<Own>(ui); }
 std::unique_ptr<Screen> compassScreen(Ui& ui) { return std::make_unique<Compass>(ui); }
 
 } // namespace Orchid::Lcd

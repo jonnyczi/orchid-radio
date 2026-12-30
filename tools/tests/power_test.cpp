@@ -1,0 +1,121 @@
+// The GPS chip's rest and the battery log, with a pretend clock. Built and run by test_power.py.
+#include "bridge/gps_sleep.h"
+#include "lcd/battery_log.h"
+#include <cstdio>
+#include <fstream>
+#include <sstream>
+
+using namespace Orchid;
+using Core::GpsRest;
+using Core::GpsSleep;
+
+static int failed = 0;
+#define CHECK(x) do { if (!(x)) { ++failed; printf("FAIL line %d: %s\n", __LINE__, #x); } } while (0)
+
+static Core::PowerUse use = {60, {1, 2, 3, 4, 5, 6}, 7, 4100, GpsRest::Works};
+static int resets = 0;
+void Core::readPowerUse(PowerUse& out) { out = use; }
+void Core::resetPowerUse() { ++resets; }
+
+/// A chip that sends every second unless it sleeps.
+struct Chip {
+    bool obeys = true, wakes = true;
+    uint32_t until = 0;
+    bool slept = false;
+    int commands = 0;
+    std::string last;
+    bool talking(uint32_t now) const { return !slept || (wakes && (int32_t)(now - until) >= 0); }
+};
+
+static uint32_t now;
+static void pass(GpsSleep& g, Chip& c, uint32_t ms) {
+    for (const uint32_t end = now + ms; (int32_t)(end - now) > 0; now += 50) g.run(now % 1000 < 50 && c.talking(now), now);
+}
+static void wire(GpsSleep& g, Chip& c) {
+    g.send = [&c](const std::string& line) {
+        ++c.commands;
+        c.last = line;
+        if (c.obeys) { c.slept = true; c.until = now + strtoul(line.c_str() + 8, nullptr, 10) * 1000; }
+    };
+}
+
+static void gps(uint32_t start) {
+    now = start;
+    {   // Obeys: one command per pause, awake again for the next search.
+        GpsSleep g; Chip c; wire(g, c);
+        g.power(true, 0, now);
+        CHECK(g.busy(now));
+        pass(g, c, 70000);
+        CHECK(!g.busy(now)); // a long search does not keep the device awake
+        g.power(false, 600000, now);
+        CHECK(c.last == "$PCAS12,600*18\r\n");
+        CHECK(g.busy(now));
+        pass(g, c, 10000);
+        CHECK(!g.busy(now) && g.state() == GpsRest::Works && c.commands == 1);
+        pass(g, c, 591000);
+        CHECK(!g.asleep(now));
+        g.power(true, 0, now);
+        pass(g, c, 20000);
+        CHECK(g.state() == GpsRest::Works);
+        g.power(false, 3600000, now); // longer than one command may last
+        pass(g, c, 3600000);
+        CHECK(c.commands >= 5 && c.commands <= 6);
+        g.power(false, 0, now); // switched off
+        pass(g, c, 7200000);
+        CHECK(c.commands >= 12);
+    }
+    {   // Ignores it: two tries, then peace.
+        GpsSleep g; Chip c; c.obeys = false; wire(g, c);
+        g.power(false, 900000, now);
+        pass(g, c, 900000);
+        CHECK(g.state() == GpsRest::Ignored && c.commands == 2 && !g.busy(now) && !g.asleep(now));
+        g.power(false, 900000, now);
+        pass(g, c, 900000);
+        CHECK(c.commands == 2);
+    }
+    {   // Never comes back: not sent again.
+        GpsSleep g; Chip c; c.wakes = false; wire(g, c);
+        g.power(false, 60000, now);
+        pass(g, c, 62000);
+        g.power(true, 0, now);
+        pass(g, c, 15000);
+        CHECK(g.state() == GpsRest::Ignored);
+        g.power(false, 60000, now);
+        CHECK(c.commands == 1);
+    }
+}
+
+static int lines(const std::string& path) {
+    std::ifstream in(path);
+    int n = 0;
+    for (std::string l; std::getline(in, l);) ++n;
+    return n;
+}
+
+int main(int, char** argv) {
+    gps(1000);
+    gps(0u - 1000000u); // across the wrap of the clock
+
+    const std::string folder = argv[1], file = folder + "/OrchidRadio/battery.csv";
+    Lcd::BatteryLog log;
+    uint32_t t = 5000;
+    log.step(t, 0, 90, false, folder.c_str(), nullptr);
+    CHECK(lines(file) == 2 && log.startPercent() == 90 && log.fullHours(t, 90) == 0);
+    for (int i = 0; i < 60; ++i) log.step(t += 60000, 1, 80, false, folder.c_str(), nullptr);
+    CHECK(lines(file) == 8);
+    CHECK((int)(log.fullHours(t, 80) + 0.5f) == 10); // 10% in an hour
+    std::ifstream in(file);
+    std::string first, second;
+    std::getline(in, first); std::getline(in, second);
+    CHECK(second == "0,5,4100,90,0,60,1,2,3,4,5,6,7,1");
+    CHECK(std::count(first.begin(), first.end(), ',') == std::count(second.begin(), second.end(), ','));
+    use.millivolts = 3700; log.step(t += 1000, 1, 34, false, nullptr, nullptr);
+    CHECK(resets == 0);
+    use.millivolts = 3900; log.step(t += 1000, 1, 60, false, nullptr, nullptr); // a charger
+    CHECK(resets == 1 && log.startPercent() == 60 && log.seconds(t) == 0);
+    log.step(t += 1000, 1, 60, true, nullptr, nullptr);
+    log.step(t += 1000, 1, 61, false, nullptr, nullptr); // unplugged from the computer
+    CHECK(resets == 2 && log.startPercent() == 61);
+    puts(failed ? "failed" : "ok");
+    return failed != 0;
+}

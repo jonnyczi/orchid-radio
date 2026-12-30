@@ -335,6 +335,21 @@ uint32_t applyProfile(const std::string& data, LoadPart part); // replaces what 
 // ---- Battery, reported by the UI because it owns the I2C bus ----
 void reportBattery(uint16_t millivolts, bool usb);
 
+/// What kept the processor from sleeping.
+enum class Awake : uint8_t { Screen, Phone, Computer, Packets, Gps, Other, Count };
+/// Whether the GPS chip rests between positions. Unknown: not tried yet, or not a chip that could.
+enum class GpsRest : uint8_t { Unknown, Works, Ignored };
+
+struct PowerUse {
+    uint32_t asleep;                     // seconds since the start or the last resetPowerUse()
+    uint32_t awake[(int)Awake::Count];
+    uint32_t packets;
+    uint16_t millivolts;
+    GpsRest gps;
+};
+void readPowerUse(PowerUse& out);
+void resetPowerUse();
+
 // ---- Power ----
 bool powerOffRequested();    // from the app or low battery: the UI owns the power chip and does it
 bool flush(uint32_t waitMs); // saves everything and waits for it

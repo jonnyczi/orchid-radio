@@ -1,0 +1,34 @@
+diff --git a/src/gps/GPS.cpp b/src/gps/GPS.cpp
+index d0d14d9..8f19c30 100644
+--- a/src/gps/GPS.cpp
++++ b/src/gps/GPS.cpp
+@@ -91,6 +91,11 @@ template <typename T> static void restartSerial(T *serialGps, int serialSpeed)
+ #endif
+ }
+ 
++/// Set by firmware that can rest a CASIC chip (ATGM336H) without a power pin: told about every search and pause.
++void (*gpsPowerObserver)(bool searching, uint32_t sleepMs) = nullptr;
++/// Likewise: how long the chip still sleeps after a restart, before looking for it makes sense.
++uint32_t (*gpsStartDelay)() = nullptr;
++
+ #ifndef GPS_SERIAL_PORT
+ #define GPS_SERIAL_PORT Serial1
+ #endif
+@@ -1363,6 +1368,8 @@ void GPS::setPowerState(GPSPowerState newState, uint32_t sleepTime)
+     // Update the stored GPSPowerstate, and create local copies
+     GPSPowerState oldState = powerState;
+     powerState = newState;
++    if (gpsPowerObserver && gnssModel == GNSS_MODEL_ATGM336H && newState != GPS_IDLE)
++        gpsPowerObserver(newState == GPS_ACTIVE, sleepTime);
+     LOG_INFO("GPS power state %s -> %s", getGPSPowerStateString(oldState), getGPSPowerStateString(newState));
+ #if GPS_PPS_DISCIPLINE
+     if (newState != GPS_ACTIVE) {
+@@ -1788,6 +1795,8 @@ int32_t GPS::runOnce()
+             LOG_INFO("GPS set to not-present. Skip probe");
+             return disable();
+         }
++        if (gpsStartDelay && gpsStartDelay())
++            return gpsStartDelay();
+         if (!setup())
+             return currentDelay; // Setup failed, re-run in two seconds
+ 

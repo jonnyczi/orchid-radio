@@ -56,6 +56,11 @@ wait 300
 shot shots/13-nodes.ppm
 key enter
 wait 300
+shot shots/56-own-battery.ppm
+key esc
+key down
+key enter
+wait 300
 shot shots/14-node.ppm
 key esc
 key down

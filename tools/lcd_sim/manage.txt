@@ -5,6 +5,7 @@ key 2
 wait 300
 key down
 key down
+key down
 key enter
 wait 300
 shot shots/31-node.ppm

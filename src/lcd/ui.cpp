@@ -185,9 +185,10 @@ void Ui::refresh() {
     }
     bool usb = false;
     const uint8_t battery = platform.battery(usb);
-    if (battery / 5 != _battery / 5 || usb != _usb) redraw();
+    if (battery != _battery || usb != _usb) redraw();
     _battery = battery;
     _usb = usb;
+    power.step(ms, _status.utc, battery, usb, platform.card(), platform.fileLock());
 
     const uint32_t pin = Core::pairingPin();
     if (pin != _pin) {
@@ -433,9 +434,14 @@ void Ui::statusRight(int from) {
     g.drawRect(x - 20, 4, 18, 9, Ink);
     g.fillRect(x - 2, 6, 2, 5, Ink);
     g.fillRect(x - 18, 6, 14 * _battery / 100, 5, _usb ? Blue : _battery > 15 ? Green : Red);
-    x -= 26;
-    char time[16];
-    clockText(_status.utc, time, sizeof(time));
+    x -= 24;
+    char time[16], percent[8];
+    snprintf(percent, sizeof(percent), "%u%%", _battery);
+    clockText(_status.utc, time, sizeof(time)); // the clock goes first when there is no room for both
+    if (x - smallWidth(percent) - (_status.utc ? smallWidth(time) + 6 : 0) >= from) {
+        smallRight(x, 3, percent, _battery > 15 ? Dim : Red);
+        x -= smallWidth(percent) + 6;
+    }
     if (_status.utc && x - smallWidth(time) >= from) {
         smallRight(x, 3, time, Ink);
         x -= smallWidth(time) + 6;

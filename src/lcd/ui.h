@@ -1,6 +1,7 @@
 #pragma once
 // The interface for small color screens with a keyboard (240x135). Everything here runs on the UI
 // task. Hardware is reached through Platform, so the same screens also run on a computer for tests.
+#include "lcd/battery_log.h"
 #include "lcd/chat_store.h"
 #include <M5GFX.h>
 #include <functional>
@@ -119,6 +120,9 @@ public:
     Prefs prefs;
     Core::Settings settings = {};
     const Core::Status& status() const { return _status; }
+    BatteryLog power;
+    uint8_t battery() const { return _battery; } // percent
+    bool onComputer() const { return _usb; }
 
 private:
     friend class SimAccess;
@@ -173,7 +177,8 @@ std::unique_ptr<Screen> conversationScreen(Ui& ui, const Chat& chat);
 std::unique_ptr<Screen> quickScreen(Ui& ui, std::function<void(const char*)> chosen);
 std::unique_ptr<Screen> emojiScreen(Ui& ui, std::function<void(const char*)> chosen);
 std::unique_ptr<Screen> nodesScreen(Ui& ui, bool pick);       // pick: choosing who to write to
-std::unique_ptr<Screen> nodeScreen(Ui& ui, uint32_t node);
+std::unique_ptr<Screen> nodeScreen(Ui& ui, uint32_t node); // our own number opens ownScreen()
+std::unique_ptr<Screen> ownScreen(Ui& ui);
 std::unique_ptr<Screen> compassScreen(Ui& ui);
 std::unique_ptr<Screen> menuScreen(Ui& ui);
 std::unique_ptr<Screen> monitorScreen(Ui& ui);
