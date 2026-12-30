@@ -44,8 +44,8 @@ void BatteryLog::write(const char* folder, uint32_t now, uint32_t utc, uint8_t p
     FILE* file = fopen(path.c_str(), "a");
     if (!file) return;
     if (fresh) fputs("utc,uptime_s,millivolts,percent,on_computer,asleep_s,screen_s,phone_s,computer_s,packets_s,gps_s,other_s,packets,gps_rest\n", file);
-    fprintf(file, "%u,%u,%u,%u,%d,%u", (unsigned)utc, (unsigned)(now / 1000), use.millivolts, percent, computer, (unsigned)use.asleep);
-    for (const uint32_t seconds : use.awake) fprintf(file, ",%u", (unsigned)seconds);
+    fprintf(file, "%u,%u,%u,%u,%d,%u", (unsigned)utc, (unsigned)(now / 1000), use.millivolts, percent, computer, (unsigned)(use.asleepMs / 1000));
+    for (const uint32_t ms : use.awakeMs) fprintf(file, ",%u", (unsigned)(ms / 1000));
     fprintf(file, ",%u,%u\n", (unsigned)use.packets, (unsigned)use.gps);
     fclose(file);
 }

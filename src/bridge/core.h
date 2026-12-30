@@ -341,11 +341,13 @@ enum class Awake : uint8_t { Screen, Phone, Computer, Packets, Gps, Other, Count
 enum class GpsRest : uint8_t { Unknown, Works, Ignored };
 
 struct PowerUse {
-    uint32_t asleep;                     // seconds since the start or the last resetPowerUse()
-    uint32_t awake[(int)Awake::Count];
+    uint32_t asleepMs;                   // since the start or the last resetPowerUse()
+    uint32_t awakeMs[(int)Awake::Count];
+    uint32_t naps;                       // how often it fell asleep
     uint32_t packets;
     uint16_t millivolts;
     GpsRest gps;
+    bool gpsSearching, gpsAsleep, bluetoothOn; // now
 };
 void readPowerUse(PowerUse& out);
 void resetPowerUse();

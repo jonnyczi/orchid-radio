@@ -4,19 +4,26 @@
 #include "NodeDB.h"
 #include "SPILock.h"
 #include "bridge/core.h"
+#include "sleep.h"
 #include "input/TCA8418KeyboardBase.h"
 #include <Preferences.h>
 #include <SD.h>
 #include <Wire.h>
 #include <driver/i2s_std.h>
 #include <esp_heap_caps.h>
+#include <driver/usb_serial_jtag.h>
 #include <esp_sleep.h>
+#include <esp_timer.h>
+#include <soc/usb_serial_jtag_struct.h>
 // After the official headers: M5GFX defines short names that clash with them.
 #include "lcd/ui.h"
 #include <lgfx/v1/panel/Panel_ST7789.hpp>
 
 #ifdef LCD_TEST_PORT
 #include "test_port.h"
+#endif
+#ifdef POWER_TRACE
+#include "trace_port.h"
 #endif
 
 using namespace Orchid;
@@ -335,6 +342,10 @@ class Cardputer : public Platform
             if (!testWakeAt)
                 ms = std::min<uint32_t>(ms, 100); // keep answering test commands
 #endif
+#ifdef POWER_TRACE
+            if (usbConsoleHostAttached())
+                ms = std::min<uint32_t>(ms, 100); // keep answering commands
+#endif
             Core::idle(ms);
             return;
         }
@@ -342,6 +353,40 @@ class Cardputer : public Platform
             vTaskDelay(pdMS_TO_TICKS(10));
             if (::digitalRead(KB_INT) == LOW || (::digitalRead(BUTTON_PIN) == LOW) != buttonDown)
                 break;
+        }
+    }
+
+    // Sleep cuts USB, and a computer that was plugged in meanwhile has given up on us: look unplugged for a moment, so that
+    // it tries again. The pull-up on D+ is what a computer sees; switching off the pad alone does not drop it.
+    static void reconnectUsb()
+    {
+        for (int i = 0; i < 10; ++i) { // it says no now and then while USB is fine
+            if (usbConsoleHostAttached())
+                return;
+            vTaskDelay(pdMS_TO_TICKS(3));
+        }
+        static esp_timer_handle_t attach = nullptr;
+        if (!attach) {
+            esp_timer_create_args_t args = {};
+            args.callback = [](void *) {
+                USB_SERIAL_JTAG.conf0.dp_pulldown = 0;
+                USB_SERIAL_JTAG.conf0.dp_pullup = 1;
+                USB_SERIAL_JTAG.conf0.pad_pull_override = 0;
+                USB_SERIAL_JTAG.conf0.usb_pad_enable = 1;
+            };
+            args.name = "usb";
+            if (esp_timer_create(&args, &attach) != ESP_OK)
+                return;
+        }
+        if (esp_timer_is_active(attach))
+            return;
+        USB_SERIAL_JTAG.conf0.dp_pullup = 0;
+        USB_SERIAL_JTAG.conf0.dp_pulldown = 1;
+        USB_SERIAL_JTAG.conf0.pad_pull_override = 1;
+        if (esp_timer_start_once(attach, 300 * 1000) != ESP_OK) {
+            USB_SERIAL_JTAG.conf0.dp_pulldown = 0;
+            USB_SERIAL_JTAG.conf0.dp_pullup = 1;
+            USB_SERIAL_JTAG.conf0.pad_pull_override = 0;
         }
     }
 
@@ -356,6 +401,7 @@ class Cardputer : public Platform
         if (asleep) {
             display.wakeup();
             asleep = false;
+            reconnectUsb();
         }
         display.setBrightness(percent * 255 / 100);
     }
@@ -365,6 +411,7 @@ class Cardputer : public Platform
         if (asleep) { // the picture has to be there before the light is
             display.wakeup();
             asleep = false;
+            reconnectUsb();
         }
         canvas.pushSprite(&display, 0, 0);
     }
@@ -386,7 +433,7 @@ class Cardputer : public Platform
                 sum += analogReadMilliVolts(BATTERY_PIN);
             const uint16_t mv = sum / 4; // eight readings, through a divider by two
             batteryMv = batteryMv ? (batteryMv * 3 + mv) / 4 : mv;
-            usb = Serial.isPlugged();
+            usb = usbConsoleHostAttached(); // Serial.isPlugged() says no now and then
             Core::reportBattery(batteryMv, usb);
         }
         onUsb = usb;
@@ -474,6 +521,9 @@ void uiTask(void *)
         ui.step();
 #ifdef LCD_TEST_PORT
         testStep(ui, canvas, device);
+#endif
+#ifdef POWER_TRACE
+        traceStep(ui);
 #endif
         if (millis() - reported > 60000) {
             reported = millis();

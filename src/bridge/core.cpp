@@ -103,7 +103,8 @@ std::atomic<uint32_t> idleUntil{0}; // millis(), 0 = the UI is busy
 std::atomic<uint16_t> batteryMv{0};
 std::atomic<bool> usbPresent{false};
 std::atomic<uint32_t> asleepMs{0}, awakeMs[(int)Awake::Count] = {};
-std::atomic<uint32_t> powerPackets{0};
+std::atomic<uint32_t> powerPackets{0}, naps{0};
+std::atomic<bool> gpsSearching{false}, gpsAsleep{false}, bluetoothOn{false};
 std::atomic<uint8_t> gpsRest{0};
 
 std::string profileOut; // under stateMutex, like the next one
@@ -1470,6 +1471,8 @@ void runGpsSleep()
     waiting = GPS_SERIAL_PORT.available();
     gpsSleep.run(waiting > before, now);
     gpsRest = (uint8_t)gpsSleep.state();
+    gpsSearching = gpsSleep.searching();
+    gpsAsleep = gpsSleep.asleep(now);
     static bool napping = false;
     const bool asleep = gpsSleep.asleep(now);
     if (asleep)
@@ -1522,6 +1525,7 @@ class BridgeThread : public concurrency::OSThread
             return;
         const bool active = nimbleBluetooth && nimbleBluetooth->isActive();
         const bool wanted = config.bluetooth.enabled && !bluetoothPaused;
+        bluetoothOn = active;
         if (active && !wanted) {
             nimbleBluetooth->deinit();
             pin = NO_PIN;
@@ -1601,6 +1605,7 @@ class BridgeThread : public concurrency::OSThread
         count();
         const auto cause = doLightSleep(ms);
         count(true);
+        ++naps;
 #ifdef LCD_TEST_PORT
         ++sleeps;
         sleptMs += millis() - before;
@@ -1955,12 +1960,16 @@ void reportBattery(uint16_t millivolts, bool usb)
 
 void readPowerUse(PowerUse &out)
 {
-    out.asleep = asleepMs / 1000;
+    out.asleepMs = asleepMs;
+    out.naps = naps;
     for (int i = 0; i < (int)Awake::Count; ++i)
-        out.awake[i] = awakeMs[i] / 1000;
+        out.awakeMs[i] = awakeMs[i];
     out.packets = powerPackets;
     out.millivolts = batteryMv;
     out.gps = (GpsRest)gpsRest.load();
+    out.gpsSearching = gpsSearching;
+    out.gpsAsleep = gpsAsleep;
+    out.bluetoothOn = bluetoothOn;
 }
 
 void resetPowerUse()
@@ -1968,7 +1977,7 @@ void resetPowerUse()
     asleepMs = 0;
     for (auto &ms : awakeMs)
         ms = 0;
-    powerPackets = 0;
+    powerPackets = naps = 0;
 }
 
 void setPocket(bool on, bool keepPhone)

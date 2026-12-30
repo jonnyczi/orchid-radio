@@ -65,6 +65,7 @@ public:
     bool busy(uint32_t now) const { return _watching || (_searching && now - _searchAt < SEARCH_MS); }
     bool asleep(uint32_t now) const { return _resting && (int32_t)(_until - now) > 0; }
     uint32_t remaining(uint32_t now) const { return asleep(now) ? _until - now : 0; }
+    bool searching() const { return _searching; }
     GpsRest state() const { return _state; }
 
 private:

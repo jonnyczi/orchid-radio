@@ -347,20 +347,20 @@ public:
         if (hours) snprintf(line, sizeof(line), "about %.0f h", hours);
         row("A full battery", hours ? line : "too early to say");
 
-        uint32_t total = use.asleep;
-        for (const uint32_t s : use.awake) total += s;
+        uint32_t total = use.asleepMs;
+        for (const uint32_t s : use.awakeMs) total += s;
         const auto share = [&](uint32_t s) { return total ? (unsigned)((s * 100ull + total / 2) / total) : 0u; };
-        snprintf(line, sizeof(line), "%u%%", share(use.asleep));
+        snprintf(line, sizeof(line), "%u%%", share(use.asleepMs));
         row("Asleep", line, Green);
         // Awake for: the largest first, as many as fit.
         static const char* const NAMES[] = {"screen", "phone", "computer", "packets", "GPS", "other"};
         int order[(int)Core::Awake::Count];
         for (int i = 0; i < (int)Core::Awake::Count; ++i) order[i] = i;
-        std::sort(std::begin(order), std::end(order), [&](int a, int b) { return use.awake[a] > use.awake[b]; });
+        std::sort(std::begin(order), std::end(order), [&](int a, int b) { return use.awakeMs[a] > use.awakeMs[b]; });
         std::string awake;
         for (const int i : order) {
-            if (!share(use.awake[i])) continue;
-            snprintf(line, sizeof(line), "%s%s %u%%", awake.empty() ? "" : ", ", NAMES[i], share(use.awake[i]));
+            if (!share(use.awakeMs[i])) continue;
+            snprintf(line, sizeof(line), "%s%s %u%%", awake.empty() ? "" : ", ", NAMES[i], share(use.awakeMs[i]));
             if (ui.smallWidth((awake + line).c_str()) > WIDTH - 60) break;
             awake += line;
         }

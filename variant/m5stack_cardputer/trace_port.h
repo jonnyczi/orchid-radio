@@ -1,0 +1,101 @@
+#pragma once
+// Only in [env:cardputer-trace]: the normal firmware, plus OrchidRadio/trace.csv on the SD card with what the device
+// does, also while it is dark. Lines in over USB: "time <utc>" sets the clock, "now" shows the newest line,
+// "dump" sends the file, "mark <text>" notes the start of a test.
+#include "SerialConsole.h"
+#include "gps/RTC.h"
+#include <string>
+#include <sys/time.h>
+
+namespace
+{
+constexpr char TRACE_FILE[] = "/sd/OrchidRadio/trace.csv";
+constexpr char TRACE_COLUMNS[] = "utc,uptime_ms,millivolts,usb,dark,bt_on,bt_connected,gps,gps_rest,sats,naps,asleep_ms,screen_ms,"
+                                 "phone_ms,computer_ms,packets_ms,gps_ms,other_ms,rx,tx,note";
+
+std::string traceLine(Orchid::Lcd::Ui &ui, const char *note)
+{
+    using namespace Orchid;
+    Core::PowerUse p;
+    Core::readPowerUse(p);
+    Core::Status s;
+    Core::readStatus(s);
+    char out[320];
+    int n = snprintf(out, sizeof(out), "%u,%u,%u,%d,%d,%d,%d,%s,%u,%u,%u,%u", (unsigned)s.utc, (unsigned)millis(), p.millivolts, ui.onComputer(),
+                     ui.dark(), p.bluetoothOn, s.bluetoothConnected, p.gpsAsleep ? "asleep" : p.gpsSearching ? "search" : "idle",
+                     (unsigned)p.gps, s.satellites, (unsigned)p.naps, (unsigned)p.asleepMs);
+    for (const uint32_t ms : p.awakeMs)
+        n += snprintf(out + n, sizeof(out) - n, ",%u", (unsigned)ms);
+    snprintf(out + n, sizeof(out) - n, ",%u,%u,%s", (unsigned)s.rxGood, (unsigned)s.txGood, note);
+    return out;
+}
+
+void traceStep(Orchid::Lcd::Ui &ui)
+{
+    static std::string pending = std::string(TRACE_COLUMNS) + "\n", line;
+    static uint32_t lineAt = 0, savedAt = 0, was = ~0u;
+    static bool started = false;
+    if (!started) {
+        started = true;
+        ((concurrency::OSThread *)console)->disable(); // it would swallow our lines; the log still prints
+    }
+    const auto note = [&](const char *text) {
+        pending += traceLine(ui, text) + "\n";
+        lineAt = millis();
+    };
+    const auto save = [&] {
+        savedAt = millis();
+        concurrency::LockGuard guard(spiLock);
+        if (FILE *file = fopen(TRACE_FILE, "a")) {
+            fputs(pending.c_str(), file);
+            fclose(file);
+            pending.clear();
+        } else if (pending.size() > 8000) {
+            pending.clear();
+        }
+    };
+    const uint32_t is = ui.dark() | ui.status().bluetoothConnected << 1 | ui.onComputer() << 2;
+    if (is != was || millis() - lineAt >= 10000) {
+        note(is != was ? "change" : "");
+        was = is;
+    }
+    if (millis() - savedAt >= 60000)
+        save();
+    while (Serial.available()) {
+        const char c = Serial.read();
+        if (c != '\n') {
+            if (c != '\r' && line.size() < 100)
+                line += c;
+            continue;
+        }
+        unsigned long utc = 0;
+        if (sscanf(line.c_str(), "time %lu", &utc) == 1) {
+            const struct timeval tv = {(time_t)utc, 0};
+            perhapsSetRTC(RTCQualityNTP, &tv, true);
+        } else if (line.rfind("mark ", 0) == 0) {
+            note(line.c_str() + 5);
+            save();
+        } else if (line == "dump") {
+            save();
+            concurrency::LockGuard guard(spiLock);
+            if (FILE *file = fopen(TRACE_FILE, "r")) {
+                char text[340];
+                while (fgets(text, sizeof(text), file)) {
+                    text[strcspn(text, "\n")] = 0;
+                    Serial.printf("\r\n@@T%s#\r\n", text);
+                    delay(2);
+                }
+                fclose(file);
+            }
+            Serial.print("\r\n@@END\r\n");
+        }
+        if (line == "now" || utc) {
+            char local[16] = "";
+            ui.clockText(getValidTime(RTCQualityFromNet), local, sizeof(local));
+            Serial.printf("\r\n@@N%s#\r\n@@CLOCK utc=%u shows=%s offset=%d\r\n", traceLine(ui, "").c_str(),
+                          (unsigned)getValidTime(RTCQualityFromNet), local, (int)ui.settings.utcOffset);
+        }
+        line.clear();
+    }
+}
+} // namespace

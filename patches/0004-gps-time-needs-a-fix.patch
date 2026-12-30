@@ -1,0 +1,12 @@
+--- a/src/gps/GPS.cpp
++++ b/src/gps/GPS.cpp
+@@ -2433,7 +2433,8 @@
+     struct timeval tv;
+     tv.tv_sec = utcMs / 1000;
+     tv.tv_usec = (utcMs % 1000) * 1000;
+-    if (perhapsSetRTC(RTCQualityGPS, &tv) != RTCSetResultSuccess)
++    // Without a fix the chip reports its own clock, which may be far off: better than none, worse than a phone
++    if (perhapsSetRTC(hasLock() ? RTCQualityGPS : RTCQualityFromNet, &tv) != RTCSetResultSuccess)
+         return false;
+ 
+     lastNmeaTimeApplyMs = nowMs ? nowMs : 1;

@@ -12,7 +12,7 @@ using Core::GpsSleep;
 static int failed = 0;
 #define CHECK(x) do { if (!(x)) { ++failed; printf("FAIL line %d: %s\n", __LINE__, #x); } } while (0)
 
-static Core::PowerUse use = {60, {1, 2, 3, 4, 5, 6}, 7, 4100, GpsRest::Works};
+static Core::PowerUse use = {60000, {1000, 2000, 3000, 4000, 5000, 6000}, 9, 7, 4100, GpsRest::Works, false, false, false};
 static int resets = 0;
 void Core::readPowerUse(PowerUse& out) { out = use; }
 void Core::resetPowerUse() { ++resets; }
