@@ -12,7 +12,7 @@ using Core::GpsSleep;
 static int failed = 0;
 #define CHECK(x) do { if (!(x)) { ++failed; printf("FAIL line %d: %s\n", __LINE__, #x); } } while (0)
 
-static Core::PowerUse use = {60000, {1000, 2000, 3000, 4000, 5000, 6000}, 9, 7, 4100, GpsRest::Works, false, false, false};
+static Core::PowerUse use = {60000, {1000, 2000, 3000, 4000, 5000, 6000}, 9, 7, 4100, GpsRest::Works, false, false, false, 0};
 static int resets = 0;
 void Core::readPowerUse(PowerUse& out) { out = use; }
 void Core::resetPowerUse() { ++resets; }
@@ -85,6 +85,44 @@ static void gps(uint32_t start) {
     }
 }
 
+static void moreGps(uint32_t start) {
+    now = start;
+    {   // The pause gets longer when the screen goes dark, and shorter when it comes on.
+        GpsSleep g; Chip c; wire(g, c);
+        g.power(false, 60000, now);
+        pass(g, c, 50000);
+        g.chunk = 120000;
+        g.power(false, 840000, now);
+        CHECK(c.commands == 1 && g.asleep(now));
+        pass(g, c, 20000);
+        CHECK(c.commands == 2 && c.last.rfind("$PCAS12,120*", 0) == 0);
+        pass(g, c, 110000);
+        g.power(true, 0, now); // back within a chunk
+        pass(g, c, 20000);
+        CHECK(!g.asleep(now) && c.talking(now) && g.state() == GpsRest::Works);
+    }
+    {   // Misses one command: told again. Misses all: left alone until the next pause.
+        GpsSleep g; Chip c; wire(g, c);
+        g.power(false, 60000, now);
+        pass(g, c, 62000);
+        c.obeys = false;
+        g.power(false, 600000, now);
+        pass(g, c, 1000);
+        c.obeys = true;
+        pass(g, c, 3000);
+        CHECK(!c.talking(now));
+        const int before = c.commands;
+        pass(g, c, 500000);
+        CHECK(c.commands == before);
+        pass(g, c, 100000);
+        c.obeys = false;
+        g.power(false, 600000, now);
+        const int then = c.commands;
+        pass(g, c, 300000);
+        CHECK(c.commands <= then + 5 && g.state() == GpsRest::Works);
+    }
+}
+
 static int lines(const std::string& path) {
     std::ifstream in(path);
     int n = 0;
@@ -95,6 +133,8 @@ static int lines(const std::string& path) {
 int main(int, char** argv) {
     gps(1000);
     gps(0u - 1000000u); // across the wrap of the clock
+    moreGps(1000);
+    moreGps(0u - 100000u);
 
     const std::string folder = argv[1], file = folder + "/OrchidRadio/battery.csv";
     Lcd::BatteryLog log;

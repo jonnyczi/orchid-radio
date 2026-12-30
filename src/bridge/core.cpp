@@ -50,6 +50,7 @@ extern void (*clientNotificationObserver)(const meshtastic_ClientNotification &n
 #include <esp_rtc_time.h>
 extern void (*gpsPowerObserver)(bool searching, uint32_t sleepMs); // GPS.cpp, like the next one
 extern uint32_t (*gpsStartDelay)();
+extern uint32_t gpsLeastIntervalMs; // GPSUpdateScheduling.cpp
 #ifndef GPS_SERIAL_PORT
 #define GPS_SERIAL_PORT Serial1
 #endif
@@ -108,7 +109,7 @@ std::atomic<uint16_t> batteryMv{0};
 std::atomic<bool> usbPresent{false};
 std::atomic<uint32_t> asleepMs{0}, awakeMs[(int)Awake::Count] = {};
 std::atomic<uint32_t> powerPackets{0}, naps{0};
-std::atomic<bool> napsWanted{true};
+std::atomic<bool> napsWanted{true}, gpsRestWanted{false};
 std::atomic<bool> gpsSearching{false}, gpsAsleep{false}, bluetoothOn{false};
 std::atomic<uint8_t> gpsRest{0};
 
@@ -1468,9 +1469,16 @@ void beginGpsSleep()
     };
 }
 
-void runGpsSleep()
+void runGpsSleep(bool inPocket)
 {
     const uint32_t now = millis();
+    const auto role = config.device.role; // those that are there to be found
+    const bool tracker = IS_ONE_OF(role, meshtastic_Config_DeviceConfig_Role_TRACKER, meshtastic_Config_DeviceConfig_Role_TAK_TRACKER,
+                                   meshtastic_Config_DeviceConfig_Role_LOST_AND_FOUND);
+    gpsLeastIntervalMs = inPocket && gpsRestWanted && !tracker ? GpsSleep::CHUNK_MS : 0;
+    // Nobody can wake the chip early: when the screen comes on, it has to be back about as soon as usual.
+    const uint32_t usual = Default::getConfiguredOrDefaultMs(config.position.gps_update_interval, default_gps_update_interval);
+    gpsSleep.chunk = gpsLeastIntervalMs ? std::min(std::max<uint32_t>(usual, 60000), GpsSleep::CHUNK_MS + 0) : GpsSleep::CHUNK_MS + 0;
     static int waiting = 0; // the official code empties the buffer, but not at once
     const int before = waiting;
     waiting = GPS_SERIAL_PORT.available();
@@ -1661,7 +1669,7 @@ class BridgeThread : public concurrency::OSThread
     {
         count();
 #if REST_GPS
-        runGpsSleep();
+        runGpsSleep(inPocket);
 #endif
         bool changed = false;
         Command c;
@@ -2019,6 +2027,7 @@ void setPocket(bool on, bool keepPhone)
 }
 
 void allowNaps(bool on) { napsWanted = on; }
+void restGpsInPocket(bool on) { gpsRestWanted = on; }
 
 const char *coreVersion() { return optstr(APP_VERSION_SHORT); }
 

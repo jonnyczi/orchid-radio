@@ -357,6 +357,12 @@ class Settings : public ItemList {
                     ui.savePrefs();
                 });
         }});
+        _items.push_back({"GPS, screen off", p.gpsRests ? "every 15 min" : "as usual", [this] {
+            choose("GPS, screen off", {{"As with the screen on", 0}, {"Every 15 min, saves power", 1}}, ui.prefs.gpsRests, [&ui = ui](int v) {
+                ui.prefs.gpsRests = v;
+                ui.savePrefs();
+            });
+        }});
         _items.push_back({"Quick replies", "", [&u] { u.open(quickScreen(u, nullptr)); }});
         char zone[16];
         snprintf(zone, sizeof(zone), "UTC%+d", s.utcOffset);

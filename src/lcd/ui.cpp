@@ -261,6 +261,7 @@ void Ui::step() {
         }
         // Bluetooth has to stop for the processor to sleep, so a phone in use keeps it running.
         const bool phone = _status.bluetoothConnected || (_phoneAt && ms - _phoneAt < 120000);
+        Core::restGpsInPocket(prefs.gpsRests);
         Core::setPocket(true, phone);
         platform.wait(_hintUntil ? 100 : 30000, true);
         return;

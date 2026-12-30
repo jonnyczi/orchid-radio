@@ -144,9 +144,10 @@ uint32_t nodeAction(uint32_t, uint32_t node, NodeAction action) {
     ++state.nodeGeneration;
     return ++state.appliedCommand;
 }
-static PowerUse power = {900000, {300000, 41000000, 0, 2100000, 700000, 400000}, 70, 812, 3700, GpsRest::Works, false, true, true};
+static PowerUse power = {900000, {300000, 41000000, 0, 2100000, 700000, 400000}, 70, 812, 3700, GpsRest::Works, false, true, true, 0};
 void readPowerUse(PowerUse& out) { out = power; }
-void resetPowerUse() { power = {0, {}, 0, 0, 3700, GpsRest::Works, false, true, true}; }
+void resetPowerUse() { power = {0, {}, 0, 0, 3700, GpsRest::Works, false, true, true, 0}; }
+void restGpsInPocket(bool) {}
 void setPocket(bool on, bool phone) {
     static int last = -1;
     const int now = on * 2 + phone;

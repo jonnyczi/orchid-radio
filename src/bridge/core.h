@@ -360,6 +360,7 @@ bool flush(uint32_t waitMs); // saves everything and waits for it
 // keepPhone leaves Bluetooth running: the processor can then only nap between two Bluetooth checks.
 void setPocket(bool on, bool keepPhone = false);
 void allowNaps(bool on); // default: yes
+void restGpsInPocket(bool on); // look for a position at most every 15 minutes meanwhile; default: no
 // The UI has nothing to do for this long: allow light sleep. Returns early on a key, event or pin.
 void idle(uint32_t ms);
 bool takeTap(); // the side button was pressed during idle(), perhaps too briefly to still be down

@@ -27,7 +27,7 @@ struct Prefs {
     uint8_t brightness = 60;    // percent
     uint16_t screenOffSecs = 30; // 0 = never
     uint8_t nodeSort = 0;
-    uint8_t reserved = 0;
+    uint8_t gpsRests = 0;       // 1 = looks for a position less often with the screen off
     char quick[6][40] = {"OK", "On my way", "I am here", "Where are you?", "Call me when you can", "我快到了"};
 };
 

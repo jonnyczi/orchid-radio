@@ -17,9 +17,13 @@ public:
     static constexpr uint32_t SETTLE_MS = 1500, WATCH_MS = 4500, WAKE_MS = 10000;
     static constexpr uint32_t SEARCH_MS = 60000; // how long a search may keep a dark device awake
 
+    static constexpr uint32_t REPEATS = 5; // for a chip that woke up and missed the command
+
     std::function<void(const std::string&)> send;
+    uint32_t chunk = CHUNK_MS; // shorter: sooner back when a search starts early
 
     /// The official code starts a search, or ends one. `ms` = until the next one, 0 = until told otherwise.
+    /// Said again during a pause, with what is left of it.
     void power(bool search, uint32_t ms, uint32_t now) {
         if (search) {
             _searching = true;
@@ -59,6 +63,11 @@ public:
             if (!_heard) _state = GpsRest::Ignored; // it slept too well: never again until a restart
         }
         if (_wanted && !_watching && !asleep(now)) rest(now);
+        else if (_wanted && _slept && heard && asleep(now) && now - _sentAt >= SETTLE_MS && _repeats < REPEATS) {
+            const uint8_t repeats = _repeats + 1;
+            rest(now);
+            _repeats = repeats;
+        }
     }
 
     /// Reasons for a dark device to stay awake: to see whether the chip obeys, and to read a position.
@@ -73,13 +82,13 @@ private:
     bool _searching = false, _wanted = false, _forever = false, _watching = false, _slept = false, _resting = false;
     bool _heard = false, _checkWake = false;
     uint32_t _wantedUntil = 0, _until = 0, _sentAt = 0, _searchAt = 0;
-    uint8_t _ignored = 0;
+    uint8_t _ignored = 0, _repeats = 0;
 
     void rest(uint32_t now) {
         if (_state == GpsRest::Ignored) return;
-        const int32_t left = _forever ? (int32_t)CHUNK_MS : (int32_t)(_wantedUntil - now);
+        const int32_t left = _forever ? (int32_t)chunk : (int32_t)(_wantedUntil - now);
         if (left < 20000) return; // not worth it
-        const uint32_t seconds = std::min<uint32_t>(left, CHUNK_MS) / 1000;
+        const uint32_t seconds = std::min(std::min<uint32_t>(left, chunk), CHUNK_MS) / 1000;
         char text[24];
         snprintf(text, sizeof(text), "PCAS12,%u", (unsigned)seconds);
         uint8_t sum = 0;
@@ -90,6 +99,7 @@ private:
         _sentAt = now;
         _until = now + seconds * 1000 + 500;
         _resting = true;
+        _repeats = 0;
         _watching = !_slept; // once it has obeyed, only waking up is checked
     }
 };
