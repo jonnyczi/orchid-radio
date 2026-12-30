@@ -45,7 +45,9 @@ to every other Meshtastic node and follows official updates.
 - Works with the official Meshtastic app over Bluetooth, at the same time as the device's own screen.
 - Saves and loads settings and channels as `.cfg` files on the SD card, the format of the official Meshtastic app. A file
   exported there loads here: everything, or the channels only.
-- Keeps receiving with the screen off, asleep between messages to save the battery. A connected phone keeps it awake.
+- Keeps receiving with the screen off, asleep between messages to save the battery. On the Cardputer it also sleeps while
+  a phone is connected, in short naps: messages can then reach the app about a second later.
+- "GPS power saving" (Cardputer, off by default) looks for a position only every 15 minutes while the screen is off.
 - Shows what used the battery (your own node, first in the node list) and logs it to `OrchidRadio/battery.csv` on the SD card.
 - PaperMono also: offline maps, alarms, clock, voice recorder and calculator.
 
