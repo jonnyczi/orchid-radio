@@ -16,6 +16,7 @@
 #include <esp_timer.h>
 #include <soc/usb_serial_jtag_struct.h>
 // After the official headers: M5GFX defines short names that clash with them.
+#include "lcd/logo.h"
 #include "lcd/ui.h"
 #include <lgfx/v1/panel/Panel_ST7789.hpp>
 
@@ -332,6 +333,12 @@ class Cardputer : public Platform
         restMotionSensor();
     }
 
+    void showLogo(uint8_t percent)
+    {
+        drawLogo(display);
+        display.setBrightness(percent * 255 / 100);
+    }
+
     uint32_t millis() override { return ::millis(); }
 
     bool nextKey(Key &key) override
@@ -536,11 +543,16 @@ bool openChats(ChatStore &chats)
     return false;
 }
 
+constexpr uint32_t LOGO_MS = 1000; // loading takes most of this anyway
+
 void uiTask(void *)
 {
     static Cardputer device;
     static ChatStore chats;
     device.start();
+    const Prefs prefs = Cardputer::loadPrefs();
+    device.showLogo(prefs.brightness);
+    const uint32_t logoAt = millis();
     static M5Canvas canvas;
     canvas.setColorDepth(lgfx::palette_4bit);
     if (!canvas.createSprite(WIDTH, HEIGHT)) {
@@ -548,7 +560,9 @@ void uiTask(void *)
         vTaskDelete(nullptr);
     }
     const bool card = openChats(chats);
-    static Ui ui(device, canvas, chats, Cardputer::loadPrefs());
+    if (const uint32_t shown = millis() - logoAt; shown < LOGO_MS)
+        delay(LOGO_MS - shown);
+    static Ui ui(device, canvas, chats, prefs);
     ui.setup();
     if (!card)
         ui.toast("No SD card: only recent messages are kept", 6000);

@@ -1,6 +1,7 @@
 // Runs the small-screen interface on a computer, with a pretend mesh behind it.
 // Reads one command per line: "key <name or letter>", "fn <letter>", "type <text>", "wait <ms>",
 // "shot <file.ppm>", "text <from> <to> <channel> <text>", "ack <from>", "pin <n>", and so on. See tour.txt.
+#include "lcd/logo.h"
 #include "lcd/ui.h"
 #include <algorithm>
 #include <cstdio>
@@ -271,6 +272,13 @@ int main(int argc, char** argv) {
             uint32_t ms;
             in >> ms;
             run(ms);
+        } else if (command == "logo") { // the startup picture, which the device draws before the interface runs
+            in >> a;
+            M5Canvas screen;
+            screen.setColorDepth(16);
+            screen.createSprite(WIDTH, HEIGHT);
+            drawLogo(screen);
+            shot(screen, a);
         } else if (command == "shot") {
             in >> a;
             shot(canvas, a);

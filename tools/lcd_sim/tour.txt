@@ -1,3 +1,4 @@
+logo shots/00-start.ppm
 text 11223304 all 0 Radio check
 text 11223302 me 0 On my way
 key enter
