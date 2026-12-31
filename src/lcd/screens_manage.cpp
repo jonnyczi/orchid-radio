@@ -180,7 +180,7 @@ public:
         if (!refused()) {
             ItemList::draw();
             const char* text = news();
-            if (*text) ui.hints({{"ENTER", "CHANGE"}, {"R", "READ AGAIN"}, {"ESC", "BACK"}, {"", text}});
+            if (*text) ui.hints({{"ENTER", "CHANGE"}, {"R", "READ"}, {"ESC", "BACK"}, {"", text}});
             else ui.hints({{"ENTER", "CHANGE"}, {"R", "READ AGAIN"}, {"ESC", "BACK"}});
             return;
         }
