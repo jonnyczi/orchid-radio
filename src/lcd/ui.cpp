@@ -305,6 +305,7 @@ void Ui::draw() {
             TextLine lines[5];
             const size_t n = wrap(*this, _toast, WIDTH - 16, lines, 5);
             const int h = n * 17 + 8, y = HEIGHT - h - 4;
+            g.fillRect(0, HEIGHT - HINTS, WIDTH, HINTS, Bg); // or bits of the hints show below the box
             g.fillRoundRect(3, y, WIDTH - 6, h, 4, Panel);
             g.drawRoundRect(3, y, WIDTH - 6, h, 4, Accent);
             for (size_t i = 0; i < n; ++i) text(8, y + 4 + i * 17, _toast + lines[i].start, Ink, WIDTH - 16, lines[i].length);
