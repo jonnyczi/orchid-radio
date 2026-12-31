@@ -1,3 +1,10 @@
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/images/logo/orchid-radio-logo-dark-background.svg">
+    <img src="docs/images/logo/orchid-radio-logo-light-background.svg" width="160" alt="Orchid Radio logo: an orchid whose side petals are radio waves">
+  </picture>
+</p>
+
 # Orchid Radio
 
 **Everything without a phone.** Chat, set up, back up and manage other Meshtastic nodes on the device itself, with its own
