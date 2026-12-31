@@ -10,6 +10,11 @@
 **Everything without a phone.** Chat, set up, back up and manage other Meshtastic nodes on the device itself, with its own
 screen and keyboard. The phone app is optional.
 
+<p align="center">
+  <a href="https://www.youtube.com/watch?v=-1zDY7PgkoA"><img src="docs/images/video/watch.jpg" width="640" alt="Watch the two-minute video: Orchid Radio on the Cardputer ADV, your phone is optional"></a>
+  <br><sub>Watch the two-minute video. Short on time? <a href="https://www.youtube.com/shorts/-U3C12l76k4">30 seconds</a>.</sub>
+</p>
+
 <p>
 <img src="docs/images/cardputer/01-chats.png" width="32%" alt="Conversations: channels and people look different, with unread counts">
 <img src="docs/images/cardputer/03-chat.png" width="32%" alt="A channel with new messages in English, Chinese and emoji">
